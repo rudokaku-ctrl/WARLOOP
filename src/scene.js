@@ -161,14 +161,14 @@
     disk(mesh, position[0], 0.028, position[2], width, depth, paint.shadow, 16);
   }
 
-  function shieldModel(mesh, center, yaw, parry) {
+  function shieldModel(mesh, center, yaw) {
     const rim = [[-0.37,0.45], [0.37,0.45], [0.37,0.06], [0.25,-0.31], [0,-0.54], [-0.25,-0.31], [-0.37,0.06]];
     const vertex = (point, scale, z) => V.add(center, rotate([point[0] * scale, point[1] * scale, z], yaw));
     for (let i = 0; i < rim.length; i++) {
       const a = rim[i], b = rim[(i + 1) % rim.length];
       mesh.quad(vertex(a, 1, -0.045), vertex(a, 1, 0.045), vertex(b, 1, 0.045), vertex(b, 1, -0.045), paint.iron);
       mesh.triangle(vertex([0,0], 1, -0.16), vertex(a, 1, -0.045), vertex(b, 1, -0.045),
-        parry ? paint.gold : i % 2 ? paint.tabard : V.scale(paint.tabard, 1.13));
+        i % 2 ? paint.tabard : V.scale(paint.tabard, 1.13));
       mesh.triangle(vertex([0,0], 1, -0.047), vertex(b, 1, 0.045), vertex(a, 1, 0.045), paint.wood);
       mesh.beam(vertex(a, 0.97, 0.049), vertex(b, 0.97, 0.049), 0.024, paint.iron, 4);
     }
@@ -176,7 +176,7 @@
     mesh.beam(vertex([-0.2,0], 1, 0.065), vertex([0.22,0], 1, 0.065), 0.055, paint.leather, 5);
   }
 
-  function sword(mesh, hand, direction, length, yaw, lit, test) {
+  function sword(mesh, hand, direction, length, yaw, test) {
     const axis = V.unit(V.cross(direction, rotate([0, 0, 1], yaw)));
     const normal = V.cross(axis, direction);
     const move = (forward, outward, depth = 0) =>
@@ -184,7 +184,7 @@
     mesh.beam(move(-0.15, 0), move(0.12, 0), 0.042, paint.leather, 7);
     mesh.beam(move(-0.16, 0), move(-0.205, 0), 0.063, paint.trim, 7, 0.05);
     mesh.beam(move(0.12, -0.16), move(0.12, 0.16), 0.031, paint.trim, 6);
-    const color = lit || test ? paint.gold : paint.edge;
+    const color = test ? paint.gold : paint.edge;
     const tip = move(length, 0);
     for (const sign of [-1, 1]) {
       for (const side of [-1, 1]) {
@@ -198,7 +198,7 @@
 
   function actorMesh(mesh, actor, speed, gait, first, test = false) {
     const animation = pose(actor);
-    const stagger = ['hitStagger', 'parryStagger'].includes(actor.state)
+    const stagger = actor.state === 'hitStagger'
       ? Math.sin(Math.PI * clamp(actor.elapsed / actor.duration, 0, 1)) : 0;
     const dead = actor.state === 'dead';
     const shift = ([x, y, z]) => dead ? place([x, Math.max(0.13, 0.24 + z * 0.56), y * 0.9], actor)
@@ -244,8 +244,8 @@
       limb(grip, V.add(grip, [0, 0.075, 0]), 0.073, paint.leather);
     }
     sword(mesh, shift(hand), V.unit(V.sub(shift(V.add(hand, animation.blade)), shift(hand))),
-      actor.weapon.bladeLength, actor.yaw, Boolean(actor.pending), test);
-    if (actor.shield) shieldModel(mesh, shift(animation.shield), actor.yaw + animation.shieldTurn, Boolean(actor.pending));
+      actor.weapon.bladeLength, actor.yaw, test);
+    if (actor.shield) shieldModel(mesh, shift(animation.shield), actor.yaw + animation.shieldTurn);
   }
 
   function line(result, a, b, color) {

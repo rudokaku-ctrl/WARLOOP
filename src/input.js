@@ -84,7 +84,7 @@
       pointer.y = event.clientY;
     }
 
-    up(event, cancelled = false) {
+    up(event, interrupted = false) {
       const pointer = this.pointers.get(event.pointerId);
       if (!pointer) return;
       this.pointers.delete(event.pointerId);
@@ -93,7 +93,7 @@
         this.stick.hidden = true;
         this.handlers.stopMoving();
       }
-      if (pointer.role === 'attack' || pointer.role === 'guard') this.handlers[pointer.role](false, cancelled);
+      if (pointer.role === 'attack' || pointer.role === 'guard') this.handlers[pointer.role](false, interrupted);
     }
 
     reset() {

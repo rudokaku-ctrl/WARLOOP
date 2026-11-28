@@ -43,11 +43,7 @@ button:active { filter: brightness(1.25); }
 #vignette {
   background: radial-gradient(ellipse, transparent 45%, #141c1b70 100%);
 }
-.parrying #vignette {
-  background: radial-gradient(ellipse, transparent 37%, #e4ad4e92 100%);
-  box-shadow: inset 0 0 26px #ffda70b0;
-}
-.hurting:not(.parrying) #vignette { box-shadow: inset 0 0 48px 8px #a73324a8; }
+.hurting #vignette { box-shadow: inset 0 0 48px 8px #a73324a8; }
 
 #vitals {
   position: absolute;
@@ -161,15 +157,6 @@ button:active { filter: brightness(1.25); }
   font-weight: 750;
   text-shadow: 0 2px 5px #000, 0 1px 2px #000;
 }
-#parry {
-  font-size: 14px;
-  padding: 6px 12px;
-  color: #ffe6a8;
-  background: #3f2c1de8;
-  border: 1px solid #ffce69;
-  box-shadow: 0 0 16px #ffc75180;
-  border-radius: 4px;
-}
 #notice:empty { display: none; }
 .damage {
   position: absolute;
@@ -249,7 +236,6 @@ button:active { filter: brightness(1.25); }
   --base-diameter: clamp(58px, 17.5dvh, 90px);
 }
 #guard[data-engaged="true"] { background: radial-gradient(circle at 50% 20%, #376363e8, #253d3cf7); }
-.parrying #guard { border-color: #ffde80; box-shadow: 0 0 19px 4px #f9c956a0; }
 .actionLabel { font-size: clamp(13px, 4dvh, 19px); font-weight: 750; line-height: 1; }
 .symbol {
   position: relative;

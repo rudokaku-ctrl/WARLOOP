@@ -72,10 +72,6 @@
         },
         strike: () => this.playerStrike(),
         hurt: damage => events.damage(this.player.position, damage, 'hurt'),
-        parry: success => {
-          events.sound(success ? 'success' : 'window');
-          if (success) events.notice('パリィ成功');
-        },
       });
       this.terrain = terrain;
       this.dummies = dummySpawns.map(position => new Dummy(position));
@@ -208,12 +204,6 @@
       this.test = {
         position, yaw: player.yaw + Math.PI, state: 'windup', weapon, side: 1,
         releaseHold: 0, elapsed: 0, timer: 0, hit: false, previous: null, shield: false,
-        stagger(state, duration) {
-          this.state = state;
-          this.elapsed = 0;
-          this.duration = duration;
-          this.timer = 0;
-        },
       };
       this.events.notice('正面から試験攻撃');
       this.events.sound('armed');
@@ -225,7 +215,7 @@
       if (!test.hit) {
         test.hit = sweep(test.previous, current, weapon.bladeRadius, (a, b, radius) => {
           if (player.guarding && touches(player, player.guardVolume, a, b, radius)) {
-            player.block(test);
+            player.block();
             return true;
           }
           if (!touches(player, body, a, b, radius)) return false;
@@ -256,20 +246,17 @@
             test.state = 'recovery';
             test.elapsed = 0;
           }
-        } else if (test.state === 'recovery') {
-          if (test.elapsed >= weapon.recovery && this.player.pending?.source !== test) this.test = null;
-        } else if (test.elapsed >= test.duration) {
+        } else if (test.elapsed >= weapon.recovery) {
           this.test = null;
         }
       }
     }
 
-    tick(realDt, axes) {
-      const dt = realDt * (this.player.pending ? rules.parryScale : 1);
+    tick(dt, axes) {
       this.clock += dt;
       for (const dummy of this.dummies) dummy.tick(dt);
       if (this.player.state === 'dead') return;
-      this.player.tick(dt, realDt);
+      this.player.tick(dt);
       if (this.player.state !== 'dead') this.move(dt, axes);
       if (this.player.state === 'active') this.playerStrike();
       this.tickTest(dt);

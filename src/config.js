@@ -53,9 +53,9 @@
     },
     rules: {
       maxHp: 100, maxStamina: 100, staminaRegen: 11,
-      guardDrain: 23, parryRefund: 25, feintCost: 8,
+      guardDrain: 23, cancelCost: 8,
       guardRecovery: 0.18, blockedRecovery: 0.48,
-      hitStagger: 0.36, parryStagger: 0.85, parryScale: 0.38,
+      hitStagger: 0.36,
       walkSpeed: 3.45, sprintSpeed: 5.6, combatSpeed: 0.35,
       gravity: 16, jumpSpeed: 5.25, jumpMinRise: 0.09, jumpMaxRise: 0.68,
       jumpProbe: 0.78, radius: 0.32, height: 1.88, fieldLimit: 41,
@@ -66,9 +66,9 @@
       id: 'arming-sword', name: '片手剣', allowsShield: true,
       damage: 28, chargeDamage: [1, 1.48, 2.12],
       attackCost: [14, 23, 35], chargeAt: [0, 0.32, 0.90],
-      windup: 0.28, active: 0.22, recovery: 0.32, push: 0.19,
+      windup: 0.28, active: 0.22, recovery: 0.32, cancelToAttackTime: 0.19,
       bladeLength: 1.12, bladeRadius: 0.105, motion: [slash, reverseSlash],
-      parryWindow: 0.32, shieldBlockCost: 12, swordBlockCost: 17,
+      shieldBlockCost: 12, swordBlockCost: 17,
       moveScale: 1, ability: null,
       guardSetup: 0.17,
       guardVolumes: {

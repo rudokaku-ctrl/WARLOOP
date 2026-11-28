@@ -11,7 +11,6 @@
   const stick = get('stick');
   const settingsMenu = get('settingsMenu');
   const notice = get('notice');
-  const parry = get('parry');
   const stats = get('stats');
   const floaters = get('floaters');
   const flashes = [];
@@ -20,15 +19,13 @@
   setupDisplay();
   const states = {
     idle: '通常', charging: '溜め', windup: '予備動作', active: '攻撃判定', recovery: '攻撃硬直',
-    guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', push: '押し返し',
-    hitStagger: '被弾よろけ', parryStagger: 'パリィよろけ', dead: '終了',
+    guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', cancelToAttack: '攻撃への切替',
+    attackAbort: '攻撃中断', hitStagger: '被弾よろけ', dead: '終了',
   };
   const sounds = {
     armed: [[285, 174, 0.12, 0.12, 'triangle']],
     swing: [[148, 46, 0.12, 0.11, 'sawtooth']],
     hit: [[135, 52, 0.12, 0.19, 'triangle']],
-    window: [[1680, 905, 0.24, 0.17, 'triangle'], [2570, 1900, 0.19, 0.09, 'sine']],
-    success: [[524, 785, 0.13, 0.14, 'triangle'], [1047, 1400, 0.27, 0.14, 'sine', 0.10]],
     heal: [[392, 523, 0.14, 0.14, 'sine'], [587, 784, 0.20, 0.14, 'sine', 0.11]],
   };
   let audio;
@@ -85,13 +82,13 @@
   const layout = new ControlLayout(get('controlArea'), { attack, guard, move: get('moveZone') },
     get('layoutBar'));
   const input = new TouchControls(game, stick, layout, {
-    attack(down, cancelled) {
+    attack(down, interrupted) {
       if (down) world.player.attackDown();
-      else world.player.attackUp(cancelled);
+      else world.player.attackUp(interrupted);
     },
-    guard(down, cancelled) {
+    guard(down) {
       if (down) world.player.guardDown();
-      else world.player.guardUp(cancelled);
+      else world.player.guardUp();
     },
     look(dx, dy) {
       const sensitivity = 2.7 / Math.max(280, field.clientHeight);
@@ -175,15 +172,21 @@
     get('kills').textContent = world.kills;
     const state = player.state;
     const charging = state === 'charging';
-    const attacking = charging || ['windup', 'active', 'recovery', 'push'].includes(state);
+    const attacking = player.attacking;
+    const guarding = player.guarding || player.preparingGuard;
     const released = state === 'windup' || state === 'active';
     const maxLevel = player.weapon.chargeAt.length - 1;
     const chargedLabel = player.chargeLevel === maxLevel ? '最大溜め' : `溜め ${player.chargeLevel + 1}`;
-    attack.dataset.engaged = String(!layout.editing && (player.attackHeld || attacking));
-    guard.dataset.engaged = String(!layout.editing && (player.guardHeld || state === 'guard' || state === 'guardSetup'));
-    attack.querySelector('.actionLabel').textContent = layout.editing ? '攻撃' :
-      charging || (released && player.chargeLevel > 0) ? chargedLabel :
-      attacking ? (state === 'recovery' ? '硬直' : '攻撃中') : '攻撃';
+    attack.dataset.engaged = String(!layout.editing && attacking);
+    guard.dataset.engaged = String(!layout.editing && guarding);
+    let attackLabel = '攻撃';
+    if (!layout.editing) {
+      if (charging || (released && player.chargeLevel > 0)) attackLabel = chargedLabel;
+      else if (state === 'cancelToAttack') attackLabel = '攻撃へ';
+      else if (state === 'recovery' || state === 'attackAbort') attackLabel = '硬直';
+      else if (attacking) attackLabel = '攻撃中';
+    }
+    attack.querySelector('.actionLabel').textContent = attackLabel;
     guard.querySelector('.actionLabel').textContent = layout.editing ? '防御' :
       state === 'guard' ? (player.shield ? '盾防御' : '剣防御') :
       state === 'guardSetup' ? '構え' : '防御';
@@ -191,8 +194,6 @@
     const chargeTime = charging ? player.elapsed : released && player.chargeLevel ? player.releaseHold : 0;
     attack.style.setProperty('--charge', `${layout.editing ? 0 : clamp(chargeTime / duration, 0, 1) * 360}deg`);
     attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
-    parry.hidden = layout.editing || !player.pending;
-    game.classList.toggle('parrying', !layout.editing && Boolean(player.pending));
     game.classList.toggle('hurting', now < hurtUntil);
     stick.classList.toggle('dashing', world.dashing);
     const crosshair = get('crosshair');
@@ -205,11 +206,11 @@
     }
     if (now >= noticeUntil) notice.textContent = '';
     if (debug) {
-      const stagger = ['hitStagger', 'parryStagger'].includes(state);
+      const stagger = state === 'hitStagger';
       stats.textContent = [
         `${states[state]}  |  ${player.shield ? '盾あり' : '剣のみ'}`,
-        `溜め ${attacking ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
-        `フェイント ${player.feinted ? '使用済' : '可'}  |  パリィ ${player.pending ? player.pending.time.toFixed(2) + ' s' : '—'}`,
+        `溜め ${charging || released ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
+        `キャンセル ${player.cancelUsed ? '使用済' : '未使用'}`,
         `よろけ ${stagger ? (player.duration - player.elapsed).toFixed(2) + ' s' : '—'}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
         `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? (world.dashing ? 'ダッシュ' : '接地') : '空中'}`,
       ].join('\n');
