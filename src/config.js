@@ -1,0 +1,71 @@
+(() => {
+  'use strict';
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smooth = t => t * t * (3 - 2 * t);
+  const V = {
+    add: (a, b) => a.map((value, i) => value + b[i]),
+    sub: (a, b) => a.map((value, i) => value - b[i]),
+    scale: (a, n) => a.map(value => value * n),
+    lerp: (a, b, t) => a.map((value, i) => mix(value, b[i], t)),
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    cross: (a, b) => [
+      a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0],
+    ],
+    length: a => Math.hypot(...a),
+    unit: a => V.scale(a, 1 / (V.length(a) || 1)),
+  };
+  const rotate = ([x, y, z], yaw) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    return [x * c - z * s, y, x * s + z * c];
+  };
+  const place = (local, actor) => V.add(actor.position, rotate(local, actor.yaw));
+  const localize = (point, actor) => rotate(V.sub(point, actor.position), -actor.yaw);
+
+  // Local forward is -Z. Every attack pose supplies the hand and blade direction.
+  const slash = [
+    { at: 0, hand: [0.46, 1.22, -0.47], blade: [0.25, 0.83, -0.49] },
+    { at: 0.40, hand: [0.74, 1.58, 0.19], blade: [0.96, 0.19, 0.12] },
+    { at: 0.60, hand: [0.54, 1.48, -0.52], blade: [0.48, 0.09, -0.87] },
+    { at: 0.75, hand: [-0.43, 1.22, -0.47], blade: [-0.86, -0.13, -0.48] },
+    { at: 1, hand: [0.46, 1.22, -0.47], blade: [0.25, 0.83, -0.49] },
+  ];
+  const reverseSlash = [
+    slash[0],
+    { at: 0.40, hand: [-0.39, 1.57, -0.39], blade: [-0.96, 0.19, 0.12] },
+    { at: 0.60, hand: [-0.16, 1.50, -0.60], blade: [-0.42, 0.09, -0.90] },
+    { at: 0.75, hand: [0.78, 1.22, -0.40], blade: [0.86, -0.13, -0.48] },
+    slash.at(-1),
+  ];
+
+  window.Warloop = {
+    clamp, mix, smooth, V, rotate, place, localize,
+    rules: {
+      maxHp: 100, maxStamina: 100, staminaRegen: 11,
+      guardDrain: 23, parryRefund: 25, feintCost: 8,
+      guardRecovery: 0.18, blockedRecovery: 0.48,
+      hitStagger: 0.36, parryStagger: 0.85, parryScale: 0.38,
+      walkSpeed: 3.45, sprintSpeed: 5.6, combatSpeed: 0.35,
+      dashForward: 0.96, dashLateral: 0.19,
+      gravity: 16, jumpSpeed: 5.25, jumpMinRise: 0.09, jumpMaxRise: 0.68,
+      jumpProbe: 0.78, radius: 0.32, height: 1.88, fieldLimit: 41,
+      dummyHp: 92, dummyRespawn: 3.5, itemHeal: 35, itemRespawn: 12,
+      testDamage: 27, testDelay: 0.82,
+    },
+    weapon: {
+      id: 'arming-sword', name: '片手剣', allowsShield: true,
+      damage: 28, chargeDamage: [1, 1.48, 2.12],
+      attackCost: [14, 23, 35], chargeAt: [0, 0.32, 0.90],
+      windup: 0.28, active: 0.22, recovery: 0.32, push: 0.19,
+      bladeLength: 1.12, bladeRadius: 0.105, motion: [slash, reverseSlash],
+      parryWindow: 0.32, shieldBlockCost: 12, swordBlockCost: 17,
+      moveScale: 1, ability: null,
+      guardSetup: 0.17,
+      guardVolumes: {
+        shield: { center: [-0.13, 1.36, -0.63], half: [0.47, 0.55, 0.15] },
+        sword: { center: [0.01, 1.49, -0.59], half: [0.51, 0.23, 0.13] },
+      },
+    },
+  };
+})();

@@ -1,0 +1,336 @@
+(() => {
+  'use strict';
+
+  const { V, rotate, place, Mesh, hex, pose, body, dummyBody, bladeSegment, clamp, segmentBox } = Warloop;
+  const paint = Object.fromEntries(Object.entries({
+    dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
+    limestone: 'aeb1a0', timber: '6d4d37', wood: '946d47', cloth: 'aa5439', gold: 'efba65',
+    straw: 'bca268', strawLight: 'dbc281', rope: '8c744c', pine: '405943', pineLight: '526846',
+    leather: '503e31', boot: '362f2b', steel: '8c9c9f', edge: 'ced6cb', iron: '505f65',
+    tabard: '2f5860', trim: 'd5ae61', dark: '20292b', cream: 'e1d4ac', mint: '99d0bb',
+    attackDebug: 'ff9b59', guardDebug: '5fe1ee', bodyDebug: 'b9ef7d',
+  }).map(([name, color]) => [name, hex(color)]));
+
+  function disk(mesh, x, y, z, rx, rz, color, sides = 28) {
+    ring(mesh, [x, y, z], rx, rz, 0, color, sides);
+  }
+
+  function ring(mesh, center, rx, rz, inner, color, sides = 34) {
+    const point = (a, scale) => V.add(center, [Math.cos(a) * rx * scale, 0, Math.sin(a) * rz * scale]);
+    for (let i = 0; i < sides; i++) {
+      const a = i / sides * Math.PI * 2, b = (i + 1) / sides * Math.PI * 2;
+      if (inner) mesh.quad(point(a, 1), point(a, inner), point(b, inner), point(b, 1), color);
+      else mesh.triangle(center, point(b, 1), point(a, 1), color);
+    }
+  }
+
+  function pennant(mesh, x, z, color) {
+    mesh.beam([x, 0, z], [x, 3.35, z], 0.06, paint.timber);
+    mesh.beam([x - 0.53, 3.11, z], [x + 0.53, 3.11, z], 0.037, paint.wood);
+    mesh.quad([x - 0.46, 3.10, z], [x - 0.46, 2.16, z - 0.15],
+      [x + 0.46, 2.16, z - 0.15], [x + 0.46, 3.10, z], color);
+    mesh.triangle([x - 0.46, 2.16, z - 0.15], [x, 1.86, z - 0.19], [x + 0.46, 2.16, z - 0.15], color);
+    mesh.quad([x, 2.93, z - 0.04], [x - 0.16, 2.65, z - 0.078], [x, 2.41, z - 0.12],
+      [x + 0.16, 2.65, z - 0.078], paint.trim);
+    mesh.beam([x, 3.31, z], [x, 3.49, z], 0.09, paint.gold, 5, 0);
+  }
+
+  function tent(mesh, x, z, color) {
+    const front = z + 1.8, back = z - 1.8;
+    const a = [x, 2.62, front], b = [x, 2.62, back];
+    mesh.quad([x - 1.8, 0.04, front], a, b, [x - 1.8, 0.04, back], color);
+    mesh.quad([x + 1.8, 0.04, front], [x + 1.8, 0.04, back], b, a, color);
+    mesh.triangle([x - 1.8, 0.04, front], a, [x + 1.8, 0.04, front], paint.cream);
+    mesh.triangle([x - 0.69, 0.05, front + 0.01], [x + 0.69, 0.05, front + 0.01],
+      [x, 1.76, front + 0.01], paint.dark);
+    mesh.triangle([x - 1.8, 0.04, back], [x + 1.8, 0.04, back], b, color);
+    mesh.beam(a, b, 0.045, paint.cream, 5);
+  }
+
+  function fieldMesh(world) {
+    const mesh = new Mesh();
+    let seed = 604;
+    function random() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    for (let z = -49; z < 50; z++) {
+      for (let x = -49; x < 50; x++) {
+        const route = x < 2.2 + Math.sin(z * 0.17) * 0.9 && x > -1.8 + Math.sin(z * 0.17) * 0.9 && z > -16;
+        const training = (x - 4.85) ** 2 + (z + 3.6) ** 2 < 14;
+        const color = route || training ? paint.dirt : paint.grass;
+        const tint = V.scale(color, 0.96 + random() * 0.08 + 0.055 * Math.sin(x * 0.49 + z * 0.24));
+        mesh.quad([x,0,z], [x,0,z+1], [x+1,0,z+1], [x+1,0,z], tint);
+      }
+    }
+    for (let i = 0; i < 19; i++) {
+      const angle = i / 19 * Math.PI * 2;
+      const x = 58 * Math.sin(angle), z = 58 * Math.cos(angle);
+      mesh.stone([x, -1, z], [22 + random() * 30, 4 + random() * 6, 19 + random() * 21],
+        V.scale(paint.pineLight, 1.03 + random() * 0.28), i);
+    }
+    for (let i = 0; i < 104; i++) {
+      const angle = i * 0.618 * 2 * Math.PI;
+      const distance = 24 + random() * 29;
+      const x = Math.sin(angle) * distance, z = Math.cos(angle) * distance, h = 2.6 + random() * 4.3;
+      mesh.beam([x, 0, z], [x, h * 0.57, z], h * 0.031, paint.timber, 5);
+      for (let tier = 0; tier < 3; tier++) {
+        mesh.beam([x, h * (0.25 + tier * 0.21), z], [x, h * (0.70 + tier * 0.15), z],
+          h * (0.26 - tier * 0.06), tier === 2 ? paint.pineLight : paint.pine, 7, 0);
+      }
+    }
+    for (let i = 0; i < 2450; i++) {
+      const x = (random() - 0.5) * 83, z = (random() - 0.5) * 83;
+      if (Math.abs(x) < 2 && z > -16 || (x - 5) ** 2 + (z + 3) ** 2 < 19) continue;
+      const h = 0.06 + random() * 0.17, t = random() * 0.08;
+      const color = V.lerp(paint.pineLight, paint.straw, random() * 0.47);
+      mesh.triangle([x - 0.033, 0.005, z], [x + t, h, z + t], [x + 0.026, 0.005, z], color);
+      mesh.triangle([x, 0.005, z - 0.026], [x - t * 0.3, h * 0.85, z + t], [x, 0.005, z + 0.025], color);
+    }
+    for (const block of world.terrain) {
+      const { x, z, width: w, depth: d, height: h, kind } = block;
+      disk(mesh, x, 0.014, z, w * 0.66, d * 0.68, paint.shadow);
+      if (kind === 'rock' || kind === 'boulder') {
+        mesh.stone([x, 0, z], [w * 1.04, h, d * 1.04], paint.stone, x);
+      } else if (kind === 'step') {
+        mesh.box([x, h / 2, z], [w, h, d], paint.stone);
+        mesh.box([x, h - 0.032, z], [w, 0.064, d], paint.limestone);
+        for (let seam = x - w / 2 + 0.55; seam < x + w / 2 - 0.12; seam += 0.58) {
+          mesh.box([seam, h * 0.44, z + d / 2], [0.022, h * 0.77, 0.013], paint.iron);
+        }
+      } else {
+        for (const f of [-0.45, 0, 0.45]) {
+          mesh.box([x + w * f, h / 2, z], [0.13, h, 0.15], paint.timber);
+        }
+        mesh.box([x, h - 0.1, z], [w, 0.12, 0.11], paint.wood);
+        mesh.box([x, h - 0.33, z], [w, 0.10, 0.11], paint.wood);
+      }
+    }
+    for (const [x, , z] of world.dummies.map(dummy => dummy.position)) {
+      disk(mesh, x, 0.016, z, 0.57, 0.57, paint.path);
+      ring(mesh, [x, 0.021, z], 0.60, 0.60, 0.93, paint.cream);
+    }
+    for (const { position: [x, , z] } of world.items) {
+      ring(mesh, [x, 0.024, z], 0.43, 0.43, 0.88, paint.mint);
+    }
+    pennant(mesh, -2.9, -3.7, paint.tabard);
+    pennant(mesh, 2.9, -5.65, paint.cloth);
+    pennant(mesh, 7.14, -5.57, paint.cloth);
+    tent(mesh, 12.7, -17.7, paint.cream);
+    tent(mesh, 16.8, -18.7, paint.cloth);
+    tent(mesh, -13.5, -16.5, paint.tabard);
+    for (let i = -9; i <= 9; i++) {
+      const x = i * 1.5;
+      if (Math.abs(i) < 2) continue;
+      mesh.box([x, 0.65, -24], [1.51, 1.3, 0.8], paint.stone);
+      mesh.box([x, 1.34, -24], [1.51, 0.15, 1], paint.limestone);
+      if (i % 2 === 0) mesh.box([x, 1.57, -24], [0.8, 0.36, 0.8], paint.stone);
+    }
+    for (const x of [-3.05, 3.05]) {
+      mesh.beam([x,0,-24], [x,4.25,-24], 1.5, paint.stone, 10, 1.3);
+      mesh.beam([x,4.25,-24], [x,4.45,-24], 1.43, paint.limestone, 10);
+      for (let i = 0; i < 8; i++) {
+        const angle = i / 8 * Math.PI * 2;
+        mesh.box([x + Math.cos(angle) * 1.17, 4.62, -24 + Math.sin(angle) * 1.17],
+          [0.65, 0.46, 0.49], paint.stone, angle);
+      }
+    }
+    return mesh;
+  }
+
+  const dummyModel = new Mesh();
+  dummyModel.beam([0,0,0], [0,1.68,0], 0.085, paint.timber, 6);
+  dummyModel.beam([-0.62,1.31,0], [0.62,1.31,0], 0.095, paint.straw, 7);
+  dummyModel.beam([0,0.70,0], [0,1.41,0], 0.30, paint.straw, 8, 0.39, 0.73);
+  dummyModel.beam([0,1.41,0], [0,1.55,0], 0.39, paint.strawLight, 8, 0.17, 0.73);
+  dummyModel.beam([0,1.53,0], [0,1.85,0], 0.19, paint.strawLight, 8, 0.16, 0.91);
+  dummyModel.beam([0,1.83,0], [0,1.99,0], 0.27, paint.timber, 9, 0.13);
+  dummyModel.beam([0,0.93,0], [0,0.98,0], 0.329, paint.rope, 8, 0.336, 0.75);
+  dummyModel.beam([0,1.17,0], [0,1.17,0.285], 0.205, paint.wood, 12, 0.198);
+  dummyModel.beam([0,1.17,0.282], [0,1.17,0.294], 0.124, paint.cloth, 12);
+  dummyModel.beam([0,1.17,0.293], [0,1.17,0.301], 0.049, paint.cream, 10);
+
+  const pack = new Mesh();
+  pack.box([0, 0.20, 0], [0.36, 0.28, 0.28], paint.cream);
+  pack.box([0, 0.342, 0], [0.38, 0.047, 0.30], paint.mint);
+  pack.box([0, 0.23, 0.144], [0.15, 0.044, 0.009], paint.tabard);
+  pack.box([0, 0.23, 0.147], [0.044, 0.15, 0.009], paint.tabard);
+  pack.beam([0,0.337,0], [0,0.43,0], 0.075, paint.mint, 7, 0.043);
+
+  function shadow(mesh, position, width, depth) {
+    disk(mesh, position[0], 0.028, position[2], width, depth, paint.shadow, 16);
+  }
+
+  function shieldModel(mesh, center, yaw, parry) {
+    const rim = [[-0.37,0.45], [0.37,0.45], [0.37,0.06], [0.25,-0.31], [0,-0.54], [-0.25,-0.31], [-0.37,0.06]];
+    const vertex = (point, scale, z) => V.add(center, rotate([point[0] * scale, point[1] * scale, z], yaw));
+    for (let i = 0; i < rim.length; i++) {
+      const a = rim[i], b = rim[(i + 1) % rim.length];
+      mesh.quad(vertex(a, 1, -0.045), vertex(a, 1, 0.045), vertex(b, 1, 0.045), vertex(b, 1, -0.045), paint.iron);
+      mesh.triangle(vertex([0,0], 1, -0.16), vertex(a, 1, -0.045), vertex(b, 1, -0.045),
+        parry ? paint.gold : i % 2 ? paint.tabard : V.scale(paint.tabard, 1.13));
+      mesh.triangle(vertex([0,0], 1, -0.047), vertex(b, 1, 0.045), vertex(a, 1, 0.045), paint.wood);
+      mesh.beam(vertex(a, 0.97, 0.049), vertex(b, 0.97, 0.049), 0.024, paint.iron, 4);
+    }
+    mesh.beam(vertex([0,0.015], 1, -0.16), vertex([0,0.015], 1, -0.23), 0.107, paint.trim, 8, 0.05);
+    mesh.beam(vertex([-0.2,0], 1, 0.065), vertex([0.22,0], 1, 0.065), 0.055, paint.leather, 5);
+  }
+
+  function sword(mesh, hand, direction, length, yaw, lit, test) {
+    const axis = V.unit(V.cross(direction, rotate([0, 0, 1], yaw)));
+    const normal = V.cross(axis, direction);
+    const move = (forward, outward, depth = 0) =>
+      V.add(hand, V.add(V.scale(direction, forward), V.add(V.scale(axis, outward), V.scale(normal, depth))));
+    mesh.beam(move(-0.15, 0), move(0.12, 0), 0.042, paint.leather, 7);
+    mesh.beam(move(-0.16, 0), move(-0.205, 0), 0.063, paint.trim, 7, 0.05);
+    mesh.beam(move(0.12, -0.16), move(0.12, 0.16), 0.031, paint.trim, 6);
+    const color = lit || test ? paint.gold : paint.edge;
+    const tip = move(length, 0);
+    for (const sign of [-1, 1]) {
+      for (const side of [-1, 1]) {
+        const a = move(0.13, 0, 0.026 * side), b = move(0.13, 0.065 * sign);
+        const c = move(length - 0.17, 0.041 * sign), d = move(length - 0.17, 0, 0.019 * side);
+        mesh.quad(a, b, c, d, sign > 0 ? color : V.scale(color, 0.76));
+        mesh.triangle(d, c, tip, color);
+      }
+    }
+  }
+
+  function actorMesh(mesh, actor, speed, gait, first, test = false) {
+    const animation = pose(actor);
+    const stagger = ['hitStagger', 'parryStagger'].includes(actor.state)
+      ? Math.sin(Math.PI * clamp(actor.elapsed / actor.duration, 0, 1)) : 0;
+    const dead = actor.state === 'dead';
+    const shift = ([x, y, z]) => dead ? place([x, Math.max(0.13, 0.24 + z * 0.56), y * 0.9], actor)
+      : place([x, y, z + y * 0.19 * stagger], actor);
+    const limb = (a, b, width, color, sides = 6, end = width) =>
+      mesh.beam(shift(a), shift(b), width, color, sides, end);
+    if (!first) {
+      shadow(mesh, actor.position, 0.53, 0.34);
+      if (test) {
+        ring(mesh, V.add(actor.position, [0, 0.024, 0]), 0.72, 0.72, 0.93, paint.attackDebug);
+        limb([0,0.05,0], [0,1.48,0], 0.13, paint.wood);
+        limb([-0.37,1.45,0], [0.37,1.45,0], 0.09, paint.wood);
+        limb([0,1.52,0], [0,1.78,0], 0.16, paint.cloth, 6, 0.11);
+      } else {
+        limb([0,0.82,0], [0,1.09,0], 0.28, paint.tabard, 8, 0.26);
+        limb([0,1.04,0], [0,1.12,0], 0.294, paint.leather, 8);
+        limb([0,1.12,0], [0,1.53,0], 0.28, paint.tabard, 8, 0.34);
+        limb([0,1.49,0], [0,1.63,0], 0.32, paint.iron, 8, 0.15);
+        limb([0,1.59,-0.02], [0,1.83,-0.02], 0.192, paint.steel, 8, 0.197);
+        limb([0,1.79,-0.02], [0,1.98,-0.02], 0.20, paint.steel, 8, 0.055);
+        limb([-0.14,1.78,-0.172], [0.14,1.78,-0.172], 0.038, paint.dark, 4);
+        limb([-0.03,1.67,-0.201], [-0.03,1.83,-0.201], 0.018, paint.edge, 4);
+        limb([-0.09,1.53,0.278], [0.09,1.53,0.278], 0.034, paint.trim, 4);
+        for (const sign of [-1, 1]) {
+          const stride = Math.min(1, speed / 2) * Math.sin(gait) * 0.35 * sign;
+          const lift = Math.max(0, Math.cos(gait) * sign) * Math.min(0.13, speed * 0.03);
+          const hip = [sign * 0.15, 0.88, 0], knee = [sign * 0.16, 0.50 + lift * 0.68, stride * 0.60];
+          const foot = [sign * 0.17, 0.11 + lift, stride];
+          limb(hip, knee, 0.118, paint.leather);
+          limb(knee, foot, 0.097, paint.iron);
+          limb(foot, V.add(foot, [0, -0.023, -0.14]), 0.098, paint.boot);
+        }
+      }
+    }
+    const hand = animation.hand;
+    const left = actor.shield ? V.add(animation.shield, [0, 0, 0.11]) :
+      V.lerp([-0.43, 1.08, -0.36], V.add(hand, [0.18, 0.015, 0.035]), animation.guard * 0.88);
+    for (const [sign, grip] of [[1, hand], [-1, left]]) {
+      const shoulder = [0.31 * sign, 1.50, 0.015];
+      const elbow = V.add(V.lerp(shoulder, grip, 0.52), [sign * 0.13, -0.15, 0.03]);
+      limb(shoulder, elbow, 0.113, test ? paint.straw : paint.iron);
+      limb(elbow, grip, 0.094, test ? paint.wood : paint.steel, 6, 0.07);
+      limb(grip, V.add(grip, [0, 0.075, 0]), 0.073, paint.leather);
+    }
+    sword(mesh, shift(hand), V.unit(V.sub(shift(V.add(hand, animation.blade)), shift(hand))),
+      actor.weapon.bladeLength, actor.yaw, Boolean(actor.pending), test);
+    if (actor.shield) shieldModel(mesh, shift(animation.shield), actor.yaw + animation.shieldTurn, Boolean(actor.pending));
+  }
+
+  function line(result, a, b, color) {
+    result.push(...a, 0, 1, 0, ...color, ...b, 0, 1, 0, ...color);
+  }
+
+  function outline(result, actor, volume, color) {
+    const points = Array.from({ length: 8 }, (_, i) => place(volume.center.map((center, axis) =>
+      center + volume.half[axis] * (i & (1 << axis) ? 1 : -1)), actor));
+    for (let i = 0; i < points.length; i++) {
+      for (const bit of [1, 2, 4]) {
+        if ((i & bit) === 0) line(result, points[i], points[i | bit], color);
+      }
+    }
+  }
+
+  function bladeOutline(lines, actor) {
+    const [a, b] = bladeSegment(actor), radius = actor.weapon.bladeRadius;
+    const direction = V.unit(V.sub(b, a));
+    const tangent = V.unit(V.cross(direction, [0, 1, 0]));
+    const bitangent = V.cross(tangent, direction);
+    const points = Array.from({ length: 8 }, (_, i) =>
+      V.add(V.scale(tangent, Math.cos(i * Math.PI / 4) * radius), V.scale(bitangent, Math.sin(i * Math.PI / 4) * radius)));
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i], q = points[(i + 1) % points.length];
+      line(lines, V.add(a, p), V.add(a, q), paint.attackDebug);
+      line(lines, V.add(b, p), V.add(b, q), paint.attackDebug);
+      line(lines, V.add(a, p), V.add(b, p), paint.attackDebug);
+    }
+  }
+
+  function sceneMesh(mesh, world, first, debug) {
+    const lines = [];
+    mesh.data.length = 0;
+    for (const dummy of world.dummies) {
+      if (!dummy.hp && dummy.respawn < Warloop.rules.dummyRespawn - 0.42) continue;
+      const time = dummy.staggerTime / Warloop.rules.hitStagger;
+      const wobble = Math.sin(time * Math.PI * 3) * time * 0.28;
+      const sinking = dummy.hp ? 0 : clamp((Warloop.rules.dummyRespawn - dummy.respawn) / 0.42, 0, 1) * 1.80;
+      const ground = V.add(dummy.position, [wobble, -sinking, 0]);
+      mesh.append(dummyModel, ground, wobble * 0.65);
+      if (debug && dummy.hp) outline(lines, dummy, dummyBody, paint.bodyDebug);
+      if (dummy.hp && dummy.hp < Warloop.rules.dummyHp) {
+        const ratio = dummy.hp / Warloop.rules.dummyHp;
+        mesh.box(V.add(ground, [0, 2.19, 0]), [0.66, 0.077, 0.05], paint.dark, world.player.yaw);
+        mesh.box(V.add(ground, rotate([-0.30 * (1 - ratio), 2.19, 0.027], world.player.yaw)),
+          [0.60 * ratio, 0.036, 0.016], paint.gold, world.player.yaw);
+      }
+    }
+    for (const item of world.items) {
+      if (!item.cooldown) mesh.append(pack, V.add(item.position, [0, 0.10 + 0.10 * Math.sin(world.clock * 2.3), 0]), world.clock * 0.64);
+    }
+    if (world.test) {
+      actorMesh(mesh, world.test, 0, 0, false, true);
+      if (debug && world.test.state === 'active') bladeOutline(lines, world.test);
+    }
+    const player = world.player;
+    actorMesh(mesh, player, world.speed, world.gait, first && player.state !== 'dead');
+    if (debug) {
+      outline(lines, player, body, paint.bodyDebug);
+      if (player.guarding) outline(lines, player, player.guardVolume, paint.guardDebug);
+      if (player.state === 'active') bladeOutline(lines, player);
+    }
+    return lines;
+  }
+
+  function cameraFor(world, first) {
+    const player = world.player;
+    const dead = player.state === 'dead';
+    const pitch = dead ? -0.26 : player.pitch - (first ? 0 : 0.12);
+    if (first && !dead) {
+      return { eye: place([0, 1.72 + 0.021 * Math.sin(world.gait * 2) * Math.min(1, world.speed), 0.18], player), pitch };
+    }
+    const pivot = place([0, 1.43, 0], player);
+    const offset = rotate([0.84, 0.32 - Math.sin(pitch) * 3.38, Math.cos(pitch) * 3.45], player.yaw);
+    let distance = 1;
+    for (let part = 1; part >= 0.12; part -= 0.08) {
+      const eye = V.add(pivot, V.scale(offset, part));
+      const clipped = eye[1] < 0.22 || world.terrain.some(block =>
+        segmentBox(pivot, eye, [block.x, block.height / 2, block.z], [block.width / 2, block.height / 2, block.depth / 2], 0.12));
+      if (!clipped) { distance = part; break; }
+      distance = 0.12;
+    }
+    return { eye: V.add(pivot, V.scale(offset, distance)), pitch };
+  }
+
+  Object.assign(Warloop, { fieldMesh, sceneMesh, cameraFor });
+})();

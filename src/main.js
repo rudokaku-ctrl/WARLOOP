@@ -1,0 +1,220 @@
+(() => {
+  'use strict';
+
+  const { World, Renderer, Mesh, TouchControls, fieldMesh, sceneMesh, cameraFor, clamp, place, rules } = Warloop;
+  const get = id => document.getElementById(id);
+  const game = get('game');
+  const field = get('field');
+  const attack = get('attack');
+  const guard = get('guard');
+  const notice = get('notice');
+  const parry = get('parry');
+  const stats = get('stats');
+  const floaters = get('floaters');
+  const flashes = [];
+  const dynamic = new Mesh();
+  const states = {
+    idle: '通常', charging: '溜め', windup: '予備動作', active: '攻撃判定', recovery: '攻撃硬直',
+    guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', push: '押し返し',
+    hitStagger: '被弾よろけ', parryStagger: 'パリィよろけ', dead: '終了',
+  };
+  const sounds = {
+    armed: [[285, 174, 0.12, 0.12, 'triangle']],
+    swing: [[148, 46, 0.12, 0.11, 'sawtooth']],
+    hit: [[135, 52, 0.12, 0.19, 'triangle']],
+    window: [[1680, 905, 0.24, 0.17, 'triangle'], [2570, 1900, 0.19, 0.09, 'sine']],
+    success: [[524, 785, 0.13, 0.14, 'triangle'], [1047, 1400, 0.27, 0.14, 'sine', 0.10]],
+    heal: [[392, 523, 0.14, 0.14, 'sine'], [587, 784, 0.20, 0.14, 'sine', 0.11]],
+  };
+  let audio;
+  function playSound(name) {
+    if (audio?.state !== 'running') return;
+    for (const [start, end, duration, volume, wave, delay = 0] of sounds[name]) {
+      const time = audio.currentTime + delay;
+      const tone = audio.createOscillator();
+      const gain = audio.createGain();
+      tone.type = wave;
+      tone.frequency.setValueAtTime(start, time);
+      tone.frequency.exponentialRampToValueAtTime(end, time + duration);
+      gain.gain.setValueAtTime(0.001, time);
+      gain.gain.linearRampToValueAtTime(volume, time + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(time);
+      tone.stop(time + duration);
+    }
+  }
+
+  let noticeUntil = 0, hurtUntil = 0;
+  const events = {
+    notice(message) {
+      notice.textContent = message;
+      noticeUntil = performance.now() + 1100;
+    },
+    sound: playSound,
+    damage(position, amount, type) {
+      const element = document.createElement('span');
+      element.className = `damage ${type}`;
+      element.textContent = `−${amount}`;
+      floaters.append(element);
+      flashes.push({ element, position, type, at: performance.now() });
+      if (type === 'hurt') {
+        hurtUntil = performance.now() + 320;
+        playSound('hit');
+      }
+    },
+  };
+
+  let world = new World(true, events);
+  let first = false, debug = false, running = false, renderer;
+  try {
+    renderer = new Renderer(field);
+    renderer.setField(fieldMesh(world));
+  } catch (error) {
+    console.error(error);
+    get('start').disabled = true;
+    get('start').textContent = 'WebGLを起動できません';
+    return;
+  }
+
+  const input = new TouchControls(game, get('stick'), {
+    attack(down, cancelled) {
+      if (down) world.player.attackDown();
+      else world.player.attackUp(cancelled);
+    },
+    guard(down, cancelled) {
+      if (down) world.player.guardDown();
+      else world.player.guardUp(cancelled);
+    },
+    look(dx, dy) {
+      const sensitivity = 2.7 / Math.max(280, field.clientHeight);
+      world.player.yaw = (world.player.yaw + dx * sensitivity) % (Math.PI * 2);
+      world.player.pitch = clamp(world.player.pitch - dy * sensitivity, -0.77, 0.80);
+    },
+  });
+
+  function restart(shield) {
+    input.reset();
+    world = new World(shield, events);
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (Audio) {
+      audio ||= new Audio();
+      audio.resume().catch(() => {});
+    }
+    running = true;
+    input.enabled = true;
+    flashes.length = 0;
+    floaters.replaceChildren();
+    noticeUntil = hurtUntil = 0;
+    get('entry').hidden = true;
+    get('end').hidden = true;
+    get('equipment').textContent = world.player.shield ? '盾を外して再開' : '盾を装備して再開';
+  }
+
+  get('start').addEventListener('click', () => restart(get('withShield').checked));
+  get('restart').addEventListener('click', () => restart(world.player.shield));
+  get('camera').addEventListener('click', event => {
+    first = !first;
+    event.currentTarget.textContent = first ? '一人称' : '三人称';
+  });
+  get('debug').addEventListener('click', event => {
+    debug = !debug;
+    event.currentTarget.setAttribute('aria-expanded', String(debug));
+    get('lab').hidden = !debug;
+  });
+  get('test').addEventListener('click', () => world.armTest());
+  get('equipment').addEventListener('click', () => restart(!world.player.shield));
+
+  function setMeter(name, value, max) {
+    get(`${name}Bar`).style.transform = `scaleX(${value / max})`;
+    get(`${name}Value`).textContent = Math.ceil(value);
+  }
+
+  function updateHud(now) {
+    const player = world.player;
+    setMeter('hp', player.hp, rules.maxHp);
+    setMeter('st', player.stamina, rules.maxStamina);
+    get('kills').textContent = world.kills;
+    const state = player.state;
+    const charging = state === 'charging';
+    const attacking = charging || ['windup', 'active', 'recovery', 'push'].includes(state);
+    const released = state === 'windup' || state === 'active';
+    const maxLevel = player.weapon.chargeAt.length - 1;
+    const chargedLabel = player.chargeLevel === maxLevel ? '最大溜め' : `溜め ${player.chargeLevel + 1}`;
+    attack.dataset.engaged = String(player.attackHeld || attacking);
+    guard.dataset.engaged = String(player.guardHeld || state === 'guard' || state === 'guardSetup');
+    attack.querySelector('.actionLabel').textContent = charging || (released && player.chargeLevel > 0) ? chargedLabel :
+      attacking ? (state === 'recovery' ? '硬直' : '攻撃中') : '攻撃';
+    guard.querySelector('.actionLabel').textContent = state === 'guard' ? (player.shield ? '盾防御' : '剣防御') :
+      state === 'guardSetup' ? '構え' : '防御';
+    const duration = player.weapon.chargeAt.at(-1);
+    const chargeTime = charging ? player.elapsed : released && player.chargeLevel ? player.releaseHold : 0;
+    attack.style.setProperty('--charge', `${clamp(chargeTime / duration, 0, 1) * 360}deg`);
+    attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
+    parry.hidden = !player.pending;
+    game.classList.toggle('parrying', Boolean(player.pending));
+    game.classList.toggle('hurting', now < hurtUntil);
+    const crosshair = get('crosshair');
+    const aim = first ? [field.clientWidth * 0.5, field.clientHeight * 0.5]
+      : renderer.project(place([0, 1.50 + 1.6 * Math.sin(player.pitch), -1.6 * Math.cos(player.pitch)], player));
+    crosshair.hidden = !aim || state === 'dead';
+    if (aim) {
+      crosshair.style.left = `${aim[0]}px`;
+      crosshair.style.top = `${aim[1]}px`;
+    }
+    if (now >= noticeUntil) notice.textContent = '';
+    if (debug) {
+      const stagger = ['hitStagger', 'parryStagger'].includes(state);
+      stats.textContent = [
+        `${states[state]}  |  ${player.shield ? '盾あり' : '剣のみ'}`,
+        `溜め ${attacking ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
+        `フェイント ${player.feinted ? '使用済' : '可'}  |  パリィ ${player.pending ? player.pending.time.toFixed(2) + ' s' : '—'}`,
+        `よろけ ${stagger ? (player.duration - player.elapsed).toFixed(2) + ' s' : '—'}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
+        `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? (world.dashing ? 'ダッシュ' : '接地') : '空中'}`,
+      ].join('\n');
+    }
+    for (let index = flashes.length - 1; index >= 0; index--) {
+      const flash = flashes[index];
+      const progress = (now - flash.at) / 980;
+      if (progress >= 1) {
+        flash.element.remove();
+        flashes.splice(index, 1);
+        continue;
+      }
+      const point = flash.type === 'hurt'
+        ? [field.clientWidth * 0.51, field.clientHeight * 0.45 - 34 * progress]
+        : renderer.project([flash.position[0], flash.position[1] + 2.18 + 0.71 * progress, flash.position[2]]);
+      flash.element.hidden = !point;
+      if (point) {
+        flash.element.style.transform = `translate(${point[0]}px,${point[1]}px) translate(-50%,-50%)`;
+        flash.element.style.opacity = String(1 - Math.max(0, progress - 0.48) / 0.52);
+      }
+    }
+  }
+
+  const step = 1 / 120;
+  let previous = performance.now(), accumulator = 0;
+  const portrait = matchMedia('(orientation: portrait)');
+  function frame(now) {
+    if (running && !portrait.matches) {
+      accumulator += Math.min((now - previous) / 1000, 0.083);
+      while (accumulator >= step) {
+        world.tick(step, input.axes);
+        accumulator -= step;
+      }
+      if (world.player.state === 'dead') {
+        running = false;
+        input.enabled = false;
+        input.reset();
+        get('end').hidden = false;
+      }
+    }
+    previous = now;
+    const { eye, pitch } = cameraFor(world, first);
+    const lines = sceneMesh(dynamic, world, first, debug);
+    renderer.render(eye, world.player.yaw, pitch, dynamic, lines);
+    updateHud(now);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
