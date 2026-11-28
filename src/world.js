@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { rules, weapon, Fighter, clamp, rotate, V, bladeSegment, sweep, touches } = Warloop;
+  const { rules, controls, weapon, Fighter, clamp, rotate, V, bladeSegment, sweep, touches } = Warloop;
   const body = { center: [0, 0.98, 0], half: [0.32, 0.91, 0.25] };
   const dummyBody = { center: [0, 1.13, 0], half: [0.39, 0.65, 0.25] };
 
@@ -139,7 +139,11 @@
       let [x, y, z] = player.position;
       const magnitude = Math.min(1, Math.hypot(...axes));
       const direction = rotate(V.unit([axes[0], 0, -axes[1]]), player.yaw);
-      this.dashing = !player.slow && axes[1] >= rules.dashForward && Math.abs(axes[0]) <= rules.dashLateral;
+      const dash = controls.dash;
+      const angle = Math.atan2(Math.abs(axes[0]), axes[1]) * 180 / Math.PI;
+      const distanceLimit = this.dashing ? dash.exitDistance : dash.enterDistance;
+      const angleLimit = this.dashing ? dash.exitAngle : dash.enterAngle;
+      this.dashing = !player.slow && magnitude >= distanceLimit && angle <= angleLimit;
       const speed = (this.dashing ? rules.sprintSpeed : rules.walkSpeed) * magnitude *
         (player.slow ? rules.combatSpeed : 1) * player.weapon.moveScale;
       if (this.canJump(direction, speed)) {

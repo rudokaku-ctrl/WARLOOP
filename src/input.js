@@ -1,12 +1,13 @@
 (() => {
   'use strict';
 
-  const { clamp } = Warloop;
+  const { clamp, controls } = Warloop;
 
   class TouchControls {
-    constructor(surface, stick, handlers) {
+    constructor(surface, stick, layout, handlers) {
       this.surface = surface;
       this.stick = stick;
+      this.layout = layout;
       this.handlers = handlers;
       this.pointers = new Map();
       this.axes = [0, 0];
@@ -17,52 +18,67 @@
       surface.addEventListener('pointercancel', event => this.up(event, true));
       surface.addEventListener('lostpointercapture', event => this.up(event, true));
       surface.addEventListener('contextmenu', event => event.preventDefault());
-      window.addEventListener('blur', () => this.reset());
-      window.addEventListener('resize', () => this.reset());
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) this.reset();
-      });
+      surface.addEventListener('gesturestart', event => event.preventDefault(), { passive: false });
+      const reset = () => {
+        this.reset();
+        this.layout.cancelDrag();
+      };
+      for (const type of ['blur', 'pagehide', 'resize', 'orientationchange']) window.addEventListener(type, reset);
+      for (const type of ['visibilitychange', 'freeze', 'fullscreenchange', 'webkitfullscreenchange']) {
+        document.addEventListener(type, reset);
+      }
+      window.visualViewport?.addEventListener('resize', reset);
+      screen.orientation?.addEventListener?.('change', reset);
+      this.stick.style.setProperty('--dash-angle', `${controls.dash.enterAngle}deg`);
+      this.stick.style.setProperty('--dash-start', `${100 * 2 * controls.stickTravel * controls.dash.enterDistance}%`);
+    }
+
+    mountStick(pointer, x, y) {
+      this.stick.hidden = false;
+      const rect = this.layout.area.getBoundingClientRect();
+      const half = this.stick.offsetWidth / 2;
+      pointer.originX = x;
+      pointer.originY = y;
+      pointer.travel = Math.max(1, half * 2 * controls.stickTravel);
+      const margin = half + 2;
+      this.stick.style.left = `${clamp(x - rect.left, margin, rect.width - margin)}px`;
+      this.stick.style.top = `${clamp(y - rect.top, margin, rect.height - margin)}px`;
+      this.readStick(pointer, x, y);
     }
 
     down(event) {
       if (!this.enabled || event.pointerType !== 'touch') return;
       const target = event.target;
-      if (target.closest('#tools, #lab, .overlay, #rotation')) return;
+      if (target.closest('#tools, #lab, .overlay, #rotation, #layoutBar')) return;
       const bounds = this.surface.getBoundingClientRect();
       const role = target.closest('#attack') ? 'attack' : target.closest('#guard') ? 'guard' :
-        event.clientX - bounds.left >= bounds.width * 0.5 ? 'look' : 'stick';
+        this.layout.containsMove(event.clientX, event.clientY) ? 'stick' :
+          event.clientX - bounds.left >= bounds.width * 0.5 ? 'look' : null;
+      if (!role) return;
       if (role !== 'look' && [...this.pointers.values()].some(pointer => pointer.role === role)) return;
-      if (role === 'stick') {
-        const stickBounds = this.stick.getBoundingClientRect();
-        const dx = event.clientX - stickBounds.left - stickBounds.width / 2;
-        const dy = event.clientY - stickBounds.top - stickBounds.height / 2;
-        if (Math.hypot(dx, dy) > stickBounds.width * 0.64) return;
-      }
       event.preventDefault();
       const pointer = { role, x: event.clientX, y: event.clientY };
       this.pointers.set(event.pointerId, pointer);
       this.surface.setPointerCapture(event.pointerId);
-      if (role === 'stick') this.readStick(event);
+      if (role === 'stick') this.mountStick(pointer, event.clientX, event.clientY);
       if (role === 'attack' || role === 'guard') this.handlers[role](true, false);
     }
 
-    readStick(event) {
-      const bounds = this.stick.getBoundingClientRect();
-      const radius = bounds.width * 0.36;
-      const x = (event.clientX - bounds.left - bounds.width / 2) / radius;
-      const y = (event.clientY - bounds.top - bounds.height / 2) / radius;
+    readStick(pointer, clientX, clientY) {
+      const x = (clientX - pointer.originX) / pointer.travel;
+      const y = (clientY - pointer.originY) / pointer.travel;
       const length = Math.hypot(x, y);
-      const magnitude = clamp((length - 0.12) / 0.88, 0, 1);
+      const deadZone = controls.stickDeadZone;
+      const magnitude = clamp((length - deadZone) / (1 - deadZone), 0, 1);
       this.axes = length ? [x / length * magnitude, -y / length * magnitude] : [0, 0];
-      this.stick.style.setProperty('--sx', `${radius * this.axes[0]}px`);
-      this.stick.style.setProperty('--sy', `${-radius * this.axes[1]}px`);
-      this.stick.classList.add('held');
+      this.stick.style.setProperty('--sx', `${pointer.travel * this.axes[0]}px`);
+      this.stick.style.setProperty('--sy', `${-pointer.travel * this.axes[1]}px`);
     }
 
     move(event) {
       const pointer = this.pointers.get(event.pointerId);
       if (!pointer) return;
-      if (pointer.role === 'stick') this.readStick(event);
+      if (pointer.role === 'stick') this.readStick(pointer, event.clientX, event.clientY);
       else this.handlers.look(event.clientX - pointer.x, event.clientY - pointer.y);
       pointer.x = event.clientX;
       pointer.y = event.clientY;
@@ -74,9 +90,8 @@
       this.pointers.delete(event.pointerId);
       if (pointer.role === 'stick') {
         this.axes = [0, 0];
-        this.stick.style.setProperty('--sx', '0px');
-        this.stick.style.setProperty('--sy', '0px');
-        this.stick.classList.remove('held');
+        this.stick.hidden = true;
+        this.handlers.stopMoving();
       }
       if (pointer.role === 'attack' || pointer.role === 'guard') this.handlers[pointer.role](false, cancelled);
     }

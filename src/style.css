@@ -31,6 +31,13 @@ button:active { filter: brightness(1.25); }
   --inset-right: max(18px, calc(env(safe-area-inset-right) + 8px));
 }
 
+#controlArea {
+  position: absolute;
+  inset: calc(var(--inset-top) + 45px) var(--inset-right) var(--inset-bottom) var(--inset-left);
+  pointer-events: none;
+  --action-scale: 1.5;
+}
+
 #field, #vignette, #floaters { position: absolute; inset: 0; width: 100%; height: 100%; }
 #vignette, #floaters, #feedback, #vitals, #score, #crosshair, #stick { pointer-events: none; }
 #vignette {
@@ -177,9 +184,8 @@ button:active { filter: brightness(1.25); }
 
 #stick {
   position: absolute;
-  left: calc(var(--inset-left) + 7px);
-  bottom: calc(var(--inset-bottom) + 4px);
-  width: clamp(82px, 25dvh, 135px);
+  transform: translate(-50%, -50%);
+  width: min(clamp(82px, 25dvh, 135px), 100%);
   aspect-ratio: 1;
   border: 1px solid #fff3cb75;
   background: radial-gradient(circle, #2a2b204c, #242d228a);
@@ -193,28 +199,43 @@ button:active { filter: brightness(1.25); }
   border-inline: 3px solid #e7d1a1ad;
 }
 #stick::after { transform: rotate(90deg); }
+#dashSector {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  --dash-end: 95%;
+  background: conic-gradient(from calc(0deg - var(--dash-angle)), #ffcd729c 0 calc(2 * var(--dash-angle)), transparent 0);
+  -webkit-mask: radial-gradient(closest-side, transparent var(--dash-start), #000 var(--dash-start) var(--dash-end), transparent var(--dash-end));
+  mask: radial-gradient(closest-side, transparent var(--dash-start), #000 var(--dash-start) var(--dash-end), transparent var(--dash-end));
+}
+#stick.dashing #dashSector {
+  background: conic-gradient(from calc(0deg - var(--dash-angle)), #ffea9d 0 calc(2 * var(--dash-angle)), transparent 0);
+}
 #thumb {
   position: absolute;
-  inset: 29%;
+  inset: 36%;
   transform: translate(var(--sx, 0px), var(--sy, 0px));
   border-radius: 50%;
   border: 1px solid #f1d9a89c;
   background: radial-gradient(circle at 35% 20%, #bca979b0, #504a32db);
   box-shadow: 0 2px 6px #151d15a8;
 }
-#stick.held #thumb { border-color: #ffe2a1; }
+#stick.dashing #thumb { border-color: #ffea9d; box-shadow: 0 0 11px #f1c476; }
+#stick.dashing { border-color: #eebc67; }
 .action {
   position: absolute;
   display: grid;
   align-content: center;
   justify-items: center;
-  gap: 4px;
+  gap: clamp(5px, 1.5dvh, 8px);
   padding: 0;
   aspect-ratio: 1;
   border-radius: 50%;
   border: 1px solid #e8cc939d;
   background: radial-gradient(circle at 50% 25%, #3c4433ed, #202920ef);
   box-shadow: 0 3px 12px #141a158a, inset 0 0 0 4px #171e1b41;
+  pointer-events: auto;
+  width: min(calc(var(--base-diameter) * var(--action-scale)), 32%, 55dvh);
 }
 .action > span { pointer-events: none; }
 .action[data-engaged="true"] {
@@ -222,22 +243,18 @@ button:active { filter: brightness(1.25); }
   background: radial-gradient(circle at 50% 22%, #6c5735f2, #3e3323ef);
 }
 #attack {
-  bottom: calc(var(--inset-bottom) + 2px);
-  right: calc(var(--inset-right) + 3px);
-  width: clamp(66px, 21dvh, 108px);
+  --base-diameter: clamp(66px, 21dvh, 108px);
 }
 #guard {
-  bottom: calc(var(--inset-bottom) + clamp(48px, 14dvh, 78px));
-  right: calc(var(--inset-right) + clamp(62px, 19dvh, 110px));
-  width: clamp(58px, 17.5dvh, 90px);
+  --base-diameter: clamp(58px, 17.5dvh, 90px);
 }
 #guard[data-engaged="true"] { background: radial-gradient(circle at 50% 20%, #376363e8, #253d3cf7); }
 .parrying #guard { border-color: #ffde80; box-shadow: 0 0 19px 4px #f9c956a0; }
-.actionLabel { font-size: clamp(9px, 2.8dvh, 13px); font-weight: 750; line-height: 1; }
+.actionLabel { font-size: clamp(13px, 4dvh, 19px); font-weight: 750; line-height: 1; }
 .symbol {
   position: relative;
   display: block;
-  width: clamp(15px, 6dvh, 25px);
+  width: clamp(22px, 8.8dvh, 37px);
   aspect-ratio: 1;
   background: #f5e3bc;
 }
@@ -249,15 +266,57 @@ button:active { filter: brightness(1.25); }
 }
 .ring {
   position: absolute;
-  inset: -5px;
+  inset: -6px;
   border-radius: 50%;
   background:
     conic-gradient(transparent 0 var(--threshold, 128deg), #29271d var(--threshold, 128deg) calc(var(--threshold, 128deg) + 3deg), transparent 0),
     conic-gradient(#ffe6a5 0 var(--charge, 0deg), #302c216b 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5.5px));
 }
 
+#controlArea.editing { z-index: 3; }
+.editing-layout #lab { visibility: hidden; }
+.editing .action, #moveZone { cursor: grab; }
+.editing .action:active, #moveZone:active { cursor: grabbing; }
+#moveZone {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #f7df9d;
+  border-radius: 10px;
+  background: #292d236b;
+  pointer-events: auto;
+  font-size: clamp(11px, 3.6dvh, 15px);
+  font-weight: 750;
+  text-align: center;
+}
+#moveZone span { pointer-events: none; text-shadow: 0 1px 4px #111; }
+#layoutBar {
+  position: absolute;
+  z-index: 4;
+  inset: var(--inset-top) var(--inset-right) auto var(--inset-left);
+  min-height: 39px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  padding-left: 7px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+#layoutHint { margin-right: auto; font-size: 12px; }
+.settingsPanel { display: grid; gap: 8px; }
+.settingsPanel button:not(.primary), #layoutBar button:not(.primary) {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: #303c2d;
+  padding: 5px 10px;
+  min-height: 35px;
+  font-size: 12px;
+}
+#layoutBar .primary { min-height: 35px; }
 .overlay {
   position: absolute;
   z-index: 4;
@@ -315,6 +374,10 @@ button:active { filter: brightness(1.25); }
     display: grid;
     place-items: center;
     background: #222b25ee;
-    font-size: 16px;
   }
+  #rotation p { margin: 0 0 13px; font-weight: 750; }
+}
+@media (max-height: 340px) {
+  .settingsPanel { gap: 5px; }
+  .settingsPanel h2 { margin: 0 0 4px; }
 }

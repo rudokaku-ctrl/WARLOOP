@@ -41,13 +41,22 @@
 
   window.Warloop = {
     clamp, mix, smooth, V, rotate, place, localize,
+    controls: {
+      actionScale: 1.5,
+      actionGap: 11,
+      attackOffset: [8, 3],
+      guardLift: 0.42,
+      moveZone: { width: 0.40, height: 0.62, initial: [0, 1] },
+      stickTravel: 0.36,
+      stickDeadZone: 0.12,
+      dash: { enterDistance: 0.78, exitDistance: 0.66, enterAngle: 26, exitAngle: 34 },
+    },
     rules: {
       maxHp: 100, maxStamina: 100, staminaRegen: 11,
       guardDrain: 23, parryRefund: 25, feintCost: 8,
       guardRecovery: 0.18, blockedRecovery: 0.48,
       hitStagger: 0.36, parryStagger: 0.85, parryScale: 0.38,
       walkSpeed: 3.45, sprintSpeed: 5.6, combatSpeed: 0.35,
-      dashForward: 0.96, dashLateral: 0.19,
       gravity: 16, jumpSpeed: 5.25, jumpMinRise: 0.09, jumpMaxRise: 0.68,
       jumpProbe: 0.78, radius: 0.32, height: 1.88, fieldLimit: 41,
       dummyHp: 92, dummyRespawn: 3.5, itemHeal: 35, itemRespawn: 12,

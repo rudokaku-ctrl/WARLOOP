@@ -1,18 +1,23 @@
 (() => {
   'use strict';
 
-  const { World, Renderer, Mesh, TouchControls, fieldMesh, sceneMesh, cameraFor, clamp, place, rules } = Warloop;
+  const { World, Renderer, Mesh, TouchControls, ControlLayout, setupDisplay,
+    fieldMesh, sceneMesh, cameraFor, clamp, place, rules } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
   const field = get('field');
   const attack = get('attack');
   const guard = get('guard');
+  const stick = get('stick');
+  const settingsMenu = get('settingsMenu');
   const notice = get('notice');
   const parry = get('parry');
   const stats = get('stats');
   const floaters = get('floaters');
   const flashes = [];
   const dynamic = new Mesh();
+  const portrait = matchMedia('(orientation: portrait)');
+  setupDisplay();
   const states = {
     idle: '通常', charging: '溜め', windup: '予備動作', active: '攻撃判定', recovery: '攻撃硬直',
     guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', push: '押し返し',
@@ -77,7 +82,9 @@
     return;
   }
 
-  const input = new TouchControls(game, get('stick'), {
+  const layout = new ControlLayout(get('controlArea'), { attack, guard, move: get('moveZone') },
+    get('layoutBar'));
+  const input = new TouchControls(game, stick, layout, {
     attack(down, cancelled) {
       if (down) world.player.attackDown();
       else world.player.attackUp(cancelled);
@@ -91,7 +98,15 @@
       world.player.yaw = (world.player.yaw + dx * sensitivity) % (Math.PI * 2);
       world.player.pitch = clamp(world.player.pitch - dy * sensitivity, -0.77, 0.80);
     },
+    stopMoving() { world.dashing = false; },
   });
+
+  function syncInput() {
+    game.classList.toggle('editing-layout', layout.editing);
+    const playable = running && settingsMenu.hidden && !layout.editing && !portrait.matches && !document.hidden;
+    if (!playable && input.enabled) input.reset();
+    input.enabled = playable;
+  }
 
   function restart(shield) {
     input.reset();
@@ -102,7 +117,7 @@
       audio.resume().catch(() => {});
     }
     running = true;
-    input.enabled = true;
+    syncInput();
     flashes.length = 0;
     floaters.replaceChildren();
     noticeUntil = hurtUntil = 0;
@@ -124,6 +139,29 @@
   });
   get('test').addEventListener('click', () => world.armTest());
   get('equipment').addEventListener('click', () => restart(!world.player.shield));
+  get('settings').addEventListener('click', () => {
+    settingsMenu.hidden = false;
+    syncInput();
+  });
+  get('closeSettings').addEventListener('click', () => {
+    settingsMenu.hidden = true;
+    syncInput();
+  });
+  get('editControls').addEventListener('click', () => {
+    layout.open();
+    settingsMenu.hidden = true;
+    syncInput();
+  });
+  get('cancelLayout').addEventListener('click', () => {
+    layout.close(false);
+    syncInput();
+  });
+  get('saveLayout').addEventListener('click', () => {
+    if (!layout.close(true)) events.notice('端末に保存できませんでした');
+    syncInput();
+  });
+  portrait.addEventListener('change', syncInput);
+  document.addEventListener('visibilitychange', syncInput);
 
   function setMeter(name, value, max) {
     get(`${name}Bar`).style.transform = `scaleX(${value / max})`;
@@ -141,19 +179,22 @@
     const released = state === 'windup' || state === 'active';
     const maxLevel = player.weapon.chargeAt.length - 1;
     const chargedLabel = player.chargeLevel === maxLevel ? '最大溜め' : `溜め ${player.chargeLevel + 1}`;
-    attack.dataset.engaged = String(player.attackHeld || attacking);
-    guard.dataset.engaged = String(player.guardHeld || state === 'guard' || state === 'guardSetup');
-    attack.querySelector('.actionLabel').textContent = charging || (released && player.chargeLevel > 0) ? chargedLabel :
+    attack.dataset.engaged = String(!layout.editing && (player.attackHeld || attacking));
+    guard.dataset.engaged = String(!layout.editing && (player.guardHeld || state === 'guard' || state === 'guardSetup'));
+    attack.querySelector('.actionLabel').textContent = layout.editing ? '攻撃' :
+      charging || (released && player.chargeLevel > 0) ? chargedLabel :
       attacking ? (state === 'recovery' ? '硬直' : '攻撃中') : '攻撃';
-    guard.querySelector('.actionLabel').textContent = state === 'guard' ? (player.shield ? '盾防御' : '剣防御') :
+    guard.querySelector('.actionLabel').textContent = layout.editing ? '防御' :
+      state === 'guard' ? (player.shield ? '盾防御' : '剣防御') :
       state === 'guardSetup' ? '構え' : '防御';
     const duration = player.weapon.chargeAt.at(-1);
     const chargeTime = charging ? player.elapsed : released && player.chargeLevel ? player.releaseHold : 0;
-    attack.style.setProperty('--charge', `${clamp(chargeTime / duration, 0, 1) * 360}deg`);
+    attack.style.setProperty('--charge', `${layout.editing ? 0 : clamp(chargeTime / duration, 0, 1) * 360}deg`);
     attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
-    parry.hidden = !player.pending;
-    game.classList.toggle('parrying', Boolean(player.pending));
+    parry.hidden = layout.editing || !player.pending;
+    game.classList.toggle('parrying', !layout.editing && Boolean(player.pending));
     game.classList.toggle('hurting', now < hurtUntil);
+    stick.classList.toggle('dashing', world.dashing);
     const crosshair = get('crosshair');
     const aim = first ? [field.clientWidth * 0.5, field.clientHeight * 0.5]
       : renderer.project(place([0, 1.50 + 1.6 * Math.sin(player.pitch), -1.6 * Math.cos(player.pitch)], player));
@@ -194,9 +235,8 @@
 
   const step = 1 / 120;
   let previous = performance.now(), accumulator = 0;
-  const portrait = matchMedia('(orientation: portrait)');
   function frame(now) {
-    if (running && !portrait.matches) {
+    if (input.enabled) {
       accumulator += Math.min((now - previous) / 1000, 0.083);
       while (accumulator >= step) {
         world.tick(step, input.axes);
@@ -208,10 +248,10 @@
         input.reset();
         get('end').hidden = false;
       }
-    }
+    } else accumulator = 0;
     previous = now;
     const { eye, pitch } = cameraFor(world, first);
-    const lines = sceneMesh(dynamic, world, first, debug);
+    const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);
     renderer.render(eye, world.player.yaw, pitch, dynamic, lines);
     updateHud(now);
     requestAnimationFrame(frame);
