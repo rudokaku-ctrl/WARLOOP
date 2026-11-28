@@ -178,6 +178,7 @@
 
     enter(state, duration = 0) {
       this.transitionPose = blendStates.includes(state) ? pose(this) : null;
+      this.guardReleased = false;
       this.state = state;
       this.elapsed = 0;
       this.duration = duration;
@@ -224,18 +225,18 @@
       if (this.state === 'idle' && this.canAfford(this.weapon.attackCost[0])) {
         this.beginCharge();
         return true;
-      } else if (this.guarding || this.preparingGuard) {
+      } else if (this.guarding || this.preparingGuard ||
+                 (this.state === 'guardRecovery' && this.guardReleased && this.elapsed < rules.guardRecovery)) {
         return this.cancelInto('cancelToAttack', this.weapon.cancelToAttackTime, this.weapon.attackCost[0]);
       }
       return false;
     }
 
     attackUp(interrupted = false) {
-      if (interrupted && (this.state === 'cancelToAttack' || this.state === 'charging')) {
-        this.enter('attackAbort', rules.guardRecovery);
-      } else if (this.state === 'charging') {
-        this.releaseCharge();
-      }
+      // Guard cancel commits the attack on press. Only an unfinished charge depends on release.
+      if (this.state !== 'charging') return;
+      if (interrupted) this.enter('attackAbort', rules.guardRecovery);
+      else this.releaseCharge();
     }
 
     releaseCharge() {
@@ -262,8 +263,10 @@
       return true;
     }
 
-    guardUp() {
-      if (this.guarding || this.preparingGuard) this.endGuard();
+    guardUp(interrupted = false) {
+      if (!this.guarding && !this.preparingGuard) return;
+      this.endGuard();
+      this.guardReleased = !interrupted;
     }
 
     endGuard() {

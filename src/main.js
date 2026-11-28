@@ -87,9 +87,9 @@
       if (down) return world.player.attackDown();
       world.player.attackUp(interrupted);
     },
-    guard(down) {
+    guard(down, interrupted) {
       if (down) return world.player.guardDown();
-      world.player.guardUp();
+      world.player.guardUp(interrupted);
     },
     look(dx, dy) {
       const sensitivity = 2.7 / Math.max(280, field.clientHeight);
