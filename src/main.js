@@ -81,19 +81,20 @@
 
   const layout = new ControlLayout(get('controlArea'), { attack, guard, move: get('moveZone') },
     get('layoutBar'));
+  let yawDelta = 0, pitchDelta = 0;
   const input = new TouchControls(game, stick, layout, {
     attack(down, interrupted) {
-      if (down) world.player.attackDown();
-      else world.player.attackUp(interrupted);
+      if (down) return world.player.attackDown();
+      world.player.attackUp(interrupted);
     },
     guard(down) {
-      if (down) world.player.guardDown();
-      else world.player.guardUp();
+      if (down) return world.player.guardDown();
+      world.player.guardUp();
     },
     look(dx, dy) {
       const sensitivity = 2.7 / Math.max(280, field.clientHeight);
-      world.player.yaw = (world.player.yaw + dx * sensitivity) % (Math.PI * 2);
-      world.player.pitch = clamp(world.player.pitch - dy * sensitivity, -0.77, 0.80);
+      yawDelta += dx * sensitivity;
+      pitchDelta -= dy * sensitivity;
     },
     stopMoving() { world.dashing = false; },
   });
@@ -107,6 +108,7 @@
 
   function restart(shield) {
     input.reset();
+    yawDelta = pitchDelta = 0;
     world = new World(shield, events);
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (Audio) {
@@ -211,6 +213,7 @@
         `${states[state]}  |  ${player.shield ? '盾あり' : '剣のみ'}`,
         `溜め ${charging || released ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
         `キャンセル ${player.cancelUsed ? '使用済' : '未使用'}`,
+        `攻撃判定 ${state === 'active' ? '発生中' : world.recentAttack.length ? '直前の軌跡' : '—'}`,
         `よろけ ${stagger ? (player.duration - player.elapsed).toFixed(2) + ' s' : '—'}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
         `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? (world.dashing ? 'ダッシュ' : '接地') : '空中'}`,
       ].join('\n');
@@ -239,6 +242,12 @@
   function frame(now) {
     if (input.enabled) {
       accumulator += Math.min((now - previous) / 1000, 0.083);
+      if (accumulator >= step) {
+        const player = world.player;
+        player.yaw = (player.yaw + yawDelta) % (Math.PI * 2);
+        player.pitch = clamp(player.pitch + pitchDelta, -0.77, 0.80);
+        yawDelta = pitchDelta = 0;
+      }
       while (accumulator >= step) {
         world.tick(step, input.axes);
         accumulator -= step;
@@ -249,7 +258,10 @@
         input.reset();
         get('end').hidden = false;
       }
-    } else accumulator = 0;
+    } else {
+      accumulator = 0;
+      yawDelta = pitchDelta = 0;
+    }
     previous = now;
     const { eye, pitch } = cameraFor(world, first);
     const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);

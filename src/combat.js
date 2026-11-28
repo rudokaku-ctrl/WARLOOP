@@ -5,10 +5,10 @@
   const idleHand = [0.46, 1.22, -0.47];
   const idleBlade = V.unit([0.25, 0.83, -0.49]);
   const idleShield = [-0.57, 1.16, -0.43];
-  const idlePose = { hand: idleHand, blade: idleBlade, shield: idleShield, shieldTurn: -0.38, guard: 0 };
+  const idlePose = { hand: idleHand, blade: idleBlade, shield: idleShield, shieldTurn: -0.38, guard: 0, aim: 0 };
   const shieldGuardPose = {
     hand: [0.51, 1.43, -0.41], blade: V.unit([0.33, 0.93, -0.11]),
-    shield: [-0.13, 1.36, -0.63], shieldTurn: 0, guard: 1,
+    shield: [-0.13, 1.36, -0.63], shieldTurn: 0, guard: 1, aim: 1,
   };
   const swordGuardPose = { ...shieldGuardPose, hand: [-0.43, 1.44, -0.59], blade: V.unit([0.99, 0.10, 0]) };
   const attackStates = ['charging', 'windup', 'active', 'recovery'];
@@ -21,6 +21,7 @@
       shield: V.lerp(from.shield, to.shield, t),
       shieldTurn: mix(from.shieldTurn, to.shieldTurn, t),
       guard: mix(from.guard, to.guard, t),
+      aim: mix(from.aim, to.aim, t),
     };
   }
 
@@ -42,14 +43,16 @@
       const held = state === 'charging' ? elapsed : fighter.releaseHold;
       const start = 0.16 * smooth(clamp(held / 0.24, 0, 1));
       const progress = state === 'charging' ? start : mix(start, 0.40, elapsed / weapon.windup);
-      return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 0.40)) };
+      return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 0.40)),
+        aim: smooth(clamp(progress / 0.16, 0, 1)) };
     }
     if (state === 'active' || state === 'recovery') {
       const progress = state === 'active'
         ? mix(0.40, 0.75, elapsed / weapon.active)
         : mix(0.75, 1, elapsed / weapon.recovery);
       const shield = side < 0 ? V.lerp(idleShield, [-0.70, 0.87, -0.07], Math.sin(progress * Math.PI)) : idleShield;
-      return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 1)), shield };
+      return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 1)), shield,
+        aim: 1 - smooth(clamp((progress - 0.75) / 0.25, 0, 1)) };
     }
     if (state === 'guard') return fighter.shield ? shieldGuardPose : swordGuardPose;
     if (blendStates.includes(state)) {
@@ -71,12 +74,36 @@
     return idlePose;
   }
 
-  function bladeSegment(fighter) {
-    const { hand, blade } = pose(fighter);
-    return [
-      place(V.add(hand, V.scale(blade, 0.12)), fighter),
-      place(V.add(hand, V.scale(blade, fighter.weapon.bladeLength)), fighter),
-    ];
+  function equipmentFrame(actor, animation = pose(actor)) {
+    const angle = clamp(actor.pitch ?? 0, -actor.weapon.aimLimit, actor.weapon.aimLimit) * animation.aim;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const pivot = 1.5;
+    const pitchPoint = ([x, y, z], sin) => [x, pivot + (y - pivot) * c - z * sin, (y - pivot) * sin + z * c];
+    return {
+      tilt: point => pitchPoint(point, s),
+      toWorld: point => place(pitchPoint(point, s), actor),
+      toLocal: point => pitchPoint(localize(point, actor), -s),
+    };
+  }
+
+  function attackCapsule(fighter) {
+    const animation = pose(fighter);
+    const { hand, blade } = animation;
+    const { toWorld } = equipmentFrame(fighter, animation);
+    const { bladeStart, bladeLength, bladeRadius: radius } = fighter.weapon;
+    return {
+      a: toWorld(V.add(hand, V.scale(blade, bladeStart))),
+      b: toWorld(V.add(hand, V.scale(blade, bladeLength))),
+      radius,
+    };
+  }
+
+  function hitBox(actor, volume, frame) {
+    return {
+      ...volume,
+      toWorld: frame?.toWorld ?? (point => place(point, actor)),
+      toLocal: frame?.toLocal ?? (point => localize(point, actor)),
+    };
   }
 
   function segmentBox(a, b, center, half, radius = 0) {
@@ -98,8 +125,40 @@
     return true;
   }
 
-  function touches(target, volume, a, b, radius) {
-    return segmentBox(localize(a, target), localize(b, target), volume.center, volume.half, radius);
+  function touches({ a, b, radius }, box) {
+    const { center, half, toLocal } = box;
+    const start = V.sub(toLocal(a), center), end = V.sub(toLocal(b), center);
+    if (!segmentBox(start, end, [0, 0, 0], half, radius)) return false;
+
+    // Between crossings of the box faces, squared distance to the box is quadratic.
+    const delta = V.sub(end, start);
+    const breaks = [0, 1];
+    for (let axis = 0; axis < 3; axis++) {
+      if (!delta[axis]) continue;
+      for (const face of [-half[axis], half[axis]]) {
+        const t = (face - start[axis]) / delta[axis];
+        if (t > 0 && t < 1) breaks.push(t);
+      }
+    }
+    breaks.sort((x, y) => x - y);
+    for (let i = 1; i < breaks.length; i++) {
+      const low = breaks[i - 1], high = breaks[i], mid = (low + high) / 2;
+      let slope = 0, offset = 0;
+      for (let axis = 0; axis < 3; axis++) {
+        const value = start[axis] + delta[axis] * mid;
+        const nearest = clamp(value, -half[axis], half[axis]);
+        if (nearest === value) continue;
+        slope += delta[axis] ** 2;
+        offset += delta[axis] * (start[axis] - nearest);
+      }
+      const t = slope ? clamp(-offset / slope, low, high) : mid;
+      let distance = 0;
+      for (let axis = 0; axis < 3; axis++) {
+        distance += Math.max(0, Math.abs(start[axis] + delta[axis] * t) - half[axis]) ** 2;
+      }
+      if (distance <= radius ** 2 + 1e-10) return true;
+    }
+    return false;
   }
 
   class Fighter {
@@ -119,7 +178,6 @@
 
     enter(state, duration = 0) {
       this.transitionPose = blendStates.includes(state) ? pose(this) : null;
-      this.releaseAfterTransition = false;
       this.state = state;
       this.elapsed = 0;
       this.duration = duration;
@@ -142,7 +200,9 @@
     get preparingGuard() { return this.state === 'guardSetup'; }
     get attacking() { return attackStates.includes(this.state) || this.state === 'cancelToAttack'; }
     get slow() { return this.state !== 'idle'; }
-    get guardVolume() { return this.weapon.guardVolumes[this.shield ? 'shield' : 'sword']; }
+    get guardVolume() {
+      return hitBox(this, this.weapon.guardVolumes[this.shield ? 'shield' : 'sword'], equipmentFrame(this));
+    }
 
     spend(amount) {
       this.stamina = Math.max(0, this.stamina - amount);
@@ -163,18 +223,19 @@
     attackDown() {
       if (this.state === 'idle' && this.canAfford(this.weapon.attackCost[0])) {
         this.beginCharge();
+        return true;
       } else if (this.guarding || this.preparingGuard) {
-        this.cancelInto('cancelToAttack', this.weapon.cancelToAttackTime, this.weapon.attackCost[0]);
+        return this.cancelInto('cancelToAttack', this.weapon.cancelToAttackTime, this.weapon.attackCost[0]);
       }
+      return false;
     }
 
     attackUp(interrupted = false) {
-      const transitioning = this.state === 'cancelToAttack';
-      if (this.state !== 'charging' && !transitioning) return;
-      if (transitioning && this.releaseAfterTransition) return;
-      if (interrupted) this.enter('attackAbort', rules.guardRecovery);
-      else if (transitioning) this.releaseAfterTransition = true;
-      else this.releaseCharge();
+      if (interrupted && (this.state === 'cancelToAttack' || this.state === 'charging')) {
+        this.enter('attackAbort', rules.guardRecovery);
+      } else if (this.state === 'charging') {
+        this.releaseCharge();
+      }
     }
 
     releaseCharge() {
@@ -186,16 +247,19 @@
     guardDown() {
       if (this.state === 'idle' && this.stamina > 0) {
         this.enter('guardSetup', this.weapon.guardSetup);
+        return true;
       } else if (this.attacking) {
-        this.cancelInto('guardSetup', this.weapon.guardSetup);
+        return this.cancelInto('guardSetup', this.weapon.guardSetup);
       }
+      return false;
     }
 
     cancelInto(state, duration, nextCost = 0) {
-      if (this.cancelUsed || !this.canAfford(rules.cancelCost + nextCost)) return;
+      if (this.cancelUsed || !this.canAfford(rules.cancelCost + nextCost)) return false;
       this.cancelUsed = true;
       this.spend(rules.cancelCost);
       this.enter(state, duration);
+      return true;
     }
 
     guardUp() {
@@ -254,9 +318,10 @@
           this.events.notice('防御解除　スタミナ切れ');
         }
       } else if (this.state === 'cancelToAttack' && this.elapsed >= this.duration) {
-        const released = this.releaseAfterTransition;
-        this.beginCharge();
-        if (released) this.releaseCharge();
+        this.side = this.nextSide;
+        this.level = 0;
+        this.releaseHold = 0;
+        this.enter('windup');
       } else if (['guardRecovery', 'attackAbort', 'hitStagger'].includes(this.state) &&
                  this.elapsed >= this.duration) {
         this.enter('idle');
@@ -265,16 +330,19 @@
   }
 
   // Interpolate consecutive blade segments so fast motion does not tunnel through boxes.
-  function sweep(previous, current, radius, intersects) {
-    if (!previous) return intersects(...current, radius);
-    const distance = Math.max(V.length(V.sub(previous[0], current[0])), V.length(V.sub(previous[1], current[1])));
-    const count = Math.max(1, Math.min(28, Math.ceil(distance / (radius * 0.58))));
-    for (let i = 0; i <= count; i++) {
-      const t = i / count;
-      if (intersects(V.lerp(previous[0], current[0], t), V.lerp(previous[1], current[1], t), radius)) return true;
-    }
-    return false;
+  function sweep(previous, current) {
+    if (!previous) return [current];
+    const distance = Math.max(V.length(V.sub(previous.a, current.a)), V.length(V.sub(previous.b, current.b)));
+    const count = Math.max(1, Math.min(28, Math.ceil(distance / (current.radius * 0.58))));
+    const samples = [previous];
+    for (let i = 1; i < count; i++) samples.push({
+      a: V.lerp(previous.a, current.a, i / count),
+      b: V.lerp(previous.b, current.b, i / count),
+      radius: current.radius,
+    });
+    samples.push(current);
+    return samples;
   }
 
-  Object.assign(Warloop, { Fighter, pose, bladeSegment, segmentBox, sweep, touches });
+  Object.assign(Warloop, { Fighter, pose, equipmentFrame, attackCapsule, hitBox, segmentBox, sweep, touches });
 })();

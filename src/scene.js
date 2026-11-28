@@ -1,14 +1,14 @@
 (() => {
   'use strict';
 
-  const { V, rotate, place, Mesh, hex, pose, body, dummyBody, bladeSegment, clamp, segmentBox } = Warloop;
+  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, body, dummyBody, hitBox, clamp, segmentBox } = Warloop;
   const paint = Object.fromEntries(Object.entries({
     dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
     limestone: 'aeb1a0', timber: '6d4d37', wood: '946d47', cloth: 'aa5439', gold: 'efba65',
     straw: 'bca268', strawLight: 'dbc281', rope: '8c744c', pine: '405943', pineLight: '526846',
     leather: '503e31', boot: '362f2b', steel: '8c9c9f', edge: 'ced6cb', iron: '505f65',
     tabard: '2f5860', trim: 'd5ae61', dark: '20292b', cream: 'e1d4ac', mint: '99d0bb',
-    attackDebug: 'ff9b59', guardDebug: '5fe1ee', bodyDebug: 'b9ef7d',
+    attackDebug: 'ffad55', attackTrace: 'cb7655', guardDebug: '5fe1ee', bodyDebug: 'b9ef7d',
   }).map(([name, color]) => [name, hex(color)]));
 
   function disk(mesh, x, y, z, rx, rz, color, sides = 28) {
@@ -161,9 +161,9 @@
     disk(mesh, position[0], 0.028, position[2], width, depth, paint.shadow, 16);
   }
 
-  function shieldModel(mesh, center, yaw) {
+  function shieldModel(mesh, center, yaw, toWorld) {
     const rim = [[-0.37,0.45], [0.37,0.45], [0.37,0.06], [0.25,-0.31], [0,-0.54], [-0.25,-0.31], [-0.37,0.06]];
-    const vertex = (point, scale, z) => V.add(center, rotate([point[0] * scale, point[1] * scale, z], yaw));
+    const vertex = (point, scale, z) => toWorld(V.add(center, rotate([point[0] * scale, point[1] * scale, z], yaw)));
     for (let i = 0; i < rim.length; i++) {
       const a = rim[i], b = rim[(i + 1) % rim.length];
       mesh.quad(vertex(a, 1, -0.045), vertex(a, 1, 0.045), vertex(b, 1, 0.045), vertex(b, 1, -0.045), paint.iron);
@@ -176,8 +176,9 @@
     mesh.beam(vertex([-0.2,0], 1, 0.065), vertex([0.22,0], 1, 0.065), 0.055, paint.leather, 5);
   }
 
-  function sword(mesh, hand, direction, length, yaw, test) {
-    const axis = V.unit(V.cross(direction, rotate([0, 0, 1], yaw)));
+  function sword(mesh, hand, direction, depthAxis, weapon, test) {
+    const { bladeLength: length, bladeStart } = weapon;
+    const axis = V.unit(V.cross(direction, depthAxis));
     const normal = V.cross(axis, direction);
     const move = (forward, outward, depth = 0) =>
       V.add(hand, V.add(V.scale(direction, forward), V.add(V.scale(axis, outward), V.scale(normal, depth))));
@@ -188,7 +189,7 @@
     const tip = move(length, 0);
     for (const sign of [-1, 1]) {
       for (const side of [-1, 1]) {
-        const a = move(0.13, 0, 0.026 * side), b = move(0.13, 0.065 * sign);
+        const a = move(bladeStart, 0, 0.026 * side), b = move(bladeStart, 0.065 * sign);
         const c = move(length - 0.17, 0.041 * sign), d = move(length - 0.17, 0, 0.019 * side);
         mesh.quad(a, b, c, d, sign > 0 ? color : V.scale(color, 0.76));
         mesh.triangle(d, c, tip, color);
@@ -203,6 +204,8 @@
     const dead = actor.state === 'dead';
     const shift = ([x, y, z]) => dead ? place([x, Math.max(0.13, 0.24 + z * 0.56), y * 0.9], actor)
       : place([x, y, z + y * 0.19 * stagger], actor);
+    const { tilt, toWorld } = equipmentFrame(actor, animation);
+    const armPoint = dead || stagger ? point => shift(tilt(point)) : toWorld;
     const limb = (a, b, width, color, sides = 6, end = width) =>
       mesh.beam(shift(a), shift(b), width, color, sides, end);
     if (!first) {
@@ -239,22 +242,24 @@
     for (const [sign, grip] of [[1, hand], [-1, left]]) {
       const shoulder = [0.31 * sign, 1.50, 0.015];
       const elbow = V.add(V.lerp(shoulder, grip, 0.52), [sign * 0.13, -0.15, 0.03]);
-      limb(shoulder, elbow, 0.113, test ? paint.straw : paint.iron);
-      limb(elbow, grip, 0.094, test ? paint.wood : paint.steel, 6, 0.07);
-      limb(grip, V.add(grip, [0, 0.075, 0]), 0.073, paint.leather);
+      mesh.beam(armPoint(shoulder), armPoint(elbow), 0.113, test ? paint.straw : paint.iron, 6);
+      mesh.beam(armPoint(elbow), armPoint(grip), 0.094, test ? paint.wood : paint.steel, 6, 0.07);
+      mesh.beam(armPoint(grip), armPoint(V.add(grip, [0, 0.075, 0])), 0.073, paint.leather, 6);
     }
-    sword(mesh, shift(hand), V.unit(V.sub(shift(V.add(hand, animation.blade)), shift(hand))),
-      actor.weapon.bladeLength, actor.yaw, test);
-    if (actor.shield) shieldModel(mesh, shift(animation.shield), actor.yaw + animation.shieldTurn);
+    const grip = armPoint(hand);
+    const direction = V.unit(V.sub(armPoint(V.add(hand, animation.blade)), grip));
+    const depthAxis = V.unit(V.sub(toWorld([0, 1.50, 1]), toWorld([0, 1.50, 0])));
+    sword(mesh, grip, direction, depthAxis, actor.weapon, test);
+    if (actor.shield) shieldModel(mesh, animation.shield, animation.shieldTurn, armPoint);
   }
 
   function line(result, a, b, color) {
     result.push(...a, 0, 1, 0, ...color, ...b, 0, 1, 0, ...color);
   }
 
-  function outline(result, actor, volume, color) {
-    const points = Array.from({ length: 8 }, (_, i) => place(volume.center.map((center, axis) =>
-      center + volume.half[axis] * (i & (1 << axis) ? 1 : -1)), actor));
+  function outline(result, volume, color) {
+    const points = Array.from({ length: 8 }, (_, i) => volume.toWorld(volume.center.map((center, axis) =>
+      center + volume.half[axis] * (i & (1 << axis) ? 1 : -1))));
     for (let i = 0; i < points.length; i++) {
       for (const bit of [1, 2, 4]) {
         if ((i & bit) === 0) line(result, points[i], points[i | bit], color);
@@ -262,18 +267,30 @@
     }
   }
 
-  function bladeOutline(lines, actor) {
-    const [a, b] = bladeSegment(actor), radius = actor.weapon.bladeRadius;
+  function capsuleOutline(lines, { a, b, radius }, color) {
     const direction = V.unit(V.sub(b, a));
-    const tangent = V.unit(V.cross(direction, [0, 1, 0]));
+    const tangent = V.unit(V.cross(direction, Math.abs(direction[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0]));
     const bitangent = V.cross(tangent, direction);
-    const points = Array.from({ length: 8 }, (_, i) =>
-      V.add(V.scale(tangent, Math.cos(i * Math.PI / 4) * radius), V.scale(bitangent, Math.sin(i * Math.PI / 4) * radius)));
+    const sides = 12;
+    const points = Array.from({ length: sides }, (_, i) => {
+      const theta = i * 2 * Math.PI / sides;
+      return V.add(V.scale(tangent, Math.cos(theta) * radius), V.scale(bitangent, Math.sin(theta) * radius));
+    });
     for (let i = 0; i < points.length; i++) {
       const p = points[i], q = points[(i + 1) % points.length];
-      line(lines, V.add(a, p), V.add(a, q), paint.attackDebug);
-      line(lines, V.add(b, p), V.add(b, q), paint.attackDebug);
-      line(lines, V.add(a, p), V.add(b, p), paint.attackDebug);
+      line(lines, V.add(a, p), V.add(a, q), color);
+      line(lines, V.add(b, p), V.add(b, q), color);
+      if (i % 3 !== 0) continue;
+      line(lines, V.add(a, p), V.add(b, p), color);
+      for (const [center, sign] of [[a, -1], [b, 1]]) {
+        let previous = V.add(center, p);
+        for (let step = 1; step <= 4; step++) {
+          const angle = step * Math.PI / 8;
+          const next = V.add(center, V.add(V.scale(p, Math.cos(angle)), V.scale(direction, sign * radius * Math.sin(angle))));
+          line(lines, previous, next, color);
+          previous = next;
+        }
+      }
     }
   }
 
@@ -287,7 +304,7 @@
       const sinking = dummy.hp ? 0 : clamp((Warloop.rules.dummyRespawn - dummy.respawn) / 0.42, 0, 1) * 1.80;
       const ground = V.add(dummy.position, [wobble, -sinking, 0]);
       mesh.append(dummyModel, ground, wobble * 0.65);
-      if (debug && dummy.hp) outline(lines, dummy, dummyBody, paint.bodyDebug);
+      if (debug && dummy.hp) outline(lines, hitBox(dummy, dummyBody), paint.bodyDebug);
       if (dummy.hp && dummy.hp < Warloop.rules.dummyHp) {
         const ratio = dummy.hp / Warloop.rules.dummyHp;
         mesh.box(V.add(ground, [0, 2.19, 0]), [0.66, 0.077, 0.05], paint.dark, world.player.yaw);
@@ -300,14 +317,20 @@
     }
     if (world.test) {
       actorMesh(mesh, world.test, 0, 0, false, true);
-      if (debug && world.test.state === 'active') bladeOutline(lines, world.test);
+      if (debug && world.test.state === 'active' && world.test.previous) {
+        capsuleOutline(lines, world.test.previous, paint.attackDebug);
+      }
     }
     const player = world.player;
     actorMesh(mesh, player, world.speed, world.gait, first && player.state !== 'dead');
     if (debug) {
-      outline(lines, player, body, paint.bodyDebug);
-      if (player.guarding) outline(lines, player, player.guardVolume, paint.guardDebug);
-      if (player.state === 'active') bladeOutline(lines, player);
+      outline(lines, hitBox(player, body), paint.bodyDebug);
+      if (player.guarding) outline(lines, player.guardVolume, paint.guardDebug);
+      const active = player.state === 'active' ? world.lastBlade : null;
+      for (const { capsule } of world.recentAttack) {
+        if (capsule !== active) capsuleOutline(lines, capsule, paint.attackTrace);
+      }
+      if (active) capsuleOutline(lines, active, paint.attackDebug);
     }
     return lines;
   }

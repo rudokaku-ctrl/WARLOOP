@@ -119,9 +119,10 @@ button:active { filter: brightness(1.25); }
   border-radius: 5px;
   padding: 7px;
   background: var(--panel);
+  pointer-events: none;
 }
 .labActions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-#lab button { padding: 4px; min-height: 32px; font-size: 10px; }
+#lab button { padding: 4px; min-height: 32px; font-size: 10px; pointer-events: auto; }
 #stats {
   display: block;
   margin-top: 5px;

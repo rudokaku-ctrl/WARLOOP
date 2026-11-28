@@ -61,7 +61,17 @@
       this.pointers.set(event.pointerId, pointer);
       this.surface.setPointerCapture(event.pointerId);
       if (role === 'stick') this.mountStick(pointer, event.clientX, event.clientY);
-      if (role === 'attack' || role === 'guard') this.handlers[role](true, false);
+      if (role === 'attack' || role === 'guard') {
+        if (!this.handlers[role](true, false)) {
+          pointer.role = 'look';
+          return;
+        }
+        // A canceled action's finger can still steer, but its release cannot end the new action.
+        const replaced = role === 'attack' ? 'guard' : 'attack';
+        for (const contact of this.pointers.values()) {
+          if (contact.role === replaced) contact.role = 'look';
+        }
+      }
     }
 
     readStick(pointer, clientX, clientY) {

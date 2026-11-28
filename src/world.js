@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { rules, controls, weapon, Fighter, clamp, rotate, V, bladeSegment, sweep, touches } = Warloop;
+  const { rules, controls, weapon, Fighter, clamp, rotate, V, attackCapsule, hitBox, sweep, touches } = Warloop;
   const body = { center: [0, 0.98, 0], half: [0.32, 0.91, 0.25] };
   const dummyBody = { center: [0, 1.13, 0], half: [0.39, 0.65, 0.25] };
 
@@ -68,6 +68,7 @@
         swing: () => {
           this.struck.clear();
           this.lastBlade = null;
+          this.attackTrace = [];
           events.sound('swing');
         },
         strike: () => this.playerStrike(),
@@ -78,6 +79,7 @@
       this.items = [[-2.5, 0, 2.55], [7.4, 0, -6.5], [-7.5, 0, -8.5]].map(position => ({ position, cooldown: 0 }));
       this.struck = new Set();
       this.lastBlade = null;
+      this.attackTrace = [];
       this.test = null;
       this.kills = 0;
       this.grounded = true;
@@ -175,12 +177,17 @@
 
     playerStrike() {
       const player = this.player;
-      const current = bladeSegment(player);
+      const current = attackCapsule(player);
+      const samples = sweep(this.lastBlade, current);
+      const last = this.attackTrace.at(-1);
+      if (!last || this.clock - last.time >= 0.045 || player.elapsed === player.weapon.active) {
+        this.attackTrace = this.recentAttack;
+        this.attackTrace.push({ time: this.clock, capsule: current });
+      }
       for (const dummy of this.dummies) {
         if (!dummy.hp || this.struck.has(dummy) || V.length(V.sub(dummy.position, player.position)) > 3) continue;
-        const hit = sweep(this.lastBlade, current, player.weapon.bladeRadius,
-          (a, b, radius) => touches(dummy, dummyBody, a, b, radius));
-        if (!hit) continue;
+        const target = hitBox(dummy, dummyBody);
+        if (!samples.some(sample => touches(sample, target))) continue;
         this.struck.add(dummy);
         const amount = Math.round(player.weapon.damage * player.weapon.chargeDamage[player.level]);
         dummy.hit(amount);
@@ -189,6 +196,10 @@
         if (!dummy.hp) this.kills++;
       }
       this.lastBlade = current;
+    }
+
+    get recentAttack() {
+      return this.attackTrace.filter(sample => this.clock - sample.time <= 0.55);
     }
 
     armTest() {
@@ -211,14 +222,16 @@
 
     testStrike() {
       const test = this.test, player = this.player;
-      const current = bladeSegment(test);
+      const current = attackCapsule(test);
       if (!test.hit) {
-        test.hit = sweep(test.previous, current, weapon.bladeRadius, (a, b, radius) => {
-          if (player.guarding && touches(player, player.guardVolume, a, b, radius)) {
+        const guard = player.guarding ? player.guardVolume : null;
+        const target = hitBox(player, body);
+        test.hit = sweep(test.previous, current).some(sample => {
+          if (guard && touches(sample, guard)) {
             player.block();
             return true;
           }
-          if (!touches(player, body, a, b, radius)) return false;
+          if (!touches(sample, target)) return false;
           player.receiveDamage(rules.testDamage);
           return true;
         });
