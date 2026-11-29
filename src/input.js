@@ -59,10 +59,14 @@
       const target = event.target;
       if (target.closest('#tools, #lab, .overlay, #rotation, #layoutBar')) return;
       const bounds = this.surface.getBoundingClientRect();
-      const role = target.closest('#attack') ? 'attack' : target.closest('#guard') ? 'guard' :
+      let role = target.closest('#attack') ? 'attack' : target.closest('#guard') ? 'guard' :
         this.layout.containsMove(event.clientX, event.clientY) ? 'stick' :
           event.clientX - bounds.left >= bounds.width * 0.5 ? 'look' : null;
       if (!role) return;
+      if (role !== 'look' && this.handlers.actionLocked?.()) {
+        if (role === 'stick') return;
+        role = 'look';
+      }
       if (role !== 'look' && [...this.pointers.values()].some(pointer => pointer.role === role)) return;
       event.preventDefault();
       const pointer = { role, x: event.clientX, y: event.clientY };
@@ -116,6 +120,13 @@
 
     reset() {
       for (const pointerId of this.pointers.keys()) this.clearPointer(pointerId);
+    }
+
+    interruptActions() {
+      for (const [pointerId, pointer] of this.pointers) {
+        if (pointer.role === 'stick') this.clearPointer(pointerId);
+        if (pointer.role === 'attack' || pointer.role === 'guard') pointer.role = 'look';
+      }
     }
 
     clearPointer(pointerId) {

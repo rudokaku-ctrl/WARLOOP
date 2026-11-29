@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  const { rules, controls, weapon, Fighter, EnemyController, trainingAI,
-    TerrainCollision, clamp, rotate, V, attackCapsule, hitBox, sweep, touches } = Warloop;
+  const { rules, feedback, controls, weapon, Fighter, EnemyController, trainingAI,
+    TerrainCollision, clamp, rotate, V, attackCapsule, hitBox, sweep, firstContact, reboundPose } = Warloop;
   const body = { center: [0, 0.98, 0], half: [0.32, 0.91, 0.25] };
   const dummyBody = { center: [0, 1.13, 0], half: [0.39, 0.65, 0.25] };
 
@@ -73,6 +73,7 @@
       this.collision = new TerrainCollision(obstacles);
       this.dummies = dummySpawns.map(position => new Dummy(position));
       this.items = [[-2.5, 0, 2.55], [7.4, 0, -6.5], [-7.5, 0, -8.5]].map(position => ({ position, cooldown: 0 }));
+      this.impacts = [];
       this.test = null;
       this.kills = 0;
       this.clock = 0;
@@ -183,6 +184,7 @@
 
     move(dt, axes, actor = this.player) {
       const motion = actor.motion;
+      if (actor.staggered) axes = [0, 0];
       const magnitude = Math.min(1, Math.hypot(...axes));
       const direction = rotate(V.unit([axes[0], 0, -axes[1]]), actor.yaw);
       const dash = controls.dash;
@@ -221,44 +223,63 @@
     }
 
     fighterStrike(actor) {
-      const current = attackCapsule(actor);
-      const samples = sweep(actor.lastBlade, current);
-      this.recordSlash(actor.slash, samples);
-      const last = actor.attackTrace.at(-1);
-      if (!last || this.clock - last.time >= 0.045 || actor.elapsed === actor.weapon.active) {
-        actor.attackTrace.push({ time: this.clock, capsule: current });
-      }
       const { weapon, level } = actor;
       const amount = Math.round(weapon.damage * weapon.chargeDamage[level]);
       const targets = actor.id ? [this.player] : [...this.dummies, ...this.enemies];
-      for (const target of targets) {
-        if (!target.hp || actor.struck.has(target) || V.length(V.sub(target.position, actor.position)) > 3) continue;
-        if (target instanceof Dummy) {
-          const volume = hitBox(target, dummyBody);
-          if (!samples.some(sample => touches(sample, volume))) continue;
-          target.hit(amount);
-          this.events.damage(target.position, amount, 'hit');
-          this.events.sound('hit');
-        } else if (!this.fighterContact(samples, target, amount)) continue;
-        actor.struck.add(target);
-        if (!actor.id && !target.hp) this.kills++;
+      const nearby = targets.filter(target => target.hp && !actor.struck.has(target) &&
+        V.length(V.sub(target.position, actor.position)) <= 3);
+      const blocked = this.resolveStrike(actor, nearby, amount);
+      const last = actor.attackTrace.at(-1);
+      if (blocked || !last || this.clock - last.time >= 0.045 || actor.elapsed === actor.weapon.active) {
+        actor.attackTrace.push({ time: this.clock, capsule: actor.lastBlade });
       }
-      actor.lastBlade = current;
     }
 
-    fighterContact(samples, target, damage) {
-      const guard = target.guarding ? target.guardVolume : null;
-      const volume = hitBox(target, body);
-      return samples.some(sample => {
-        if (guard && touches(sample, guard)) {
+    resolveStrike(actor, targets, damage) {
+      const current = attackCapsule(actor);
+      const samples = sweep(actor.lastBlade, current);
+      const meets = [];
+      for (const target of targets) {
+        const dummy = target instanceof Dummy;
+        const hit = firstContact(samples, hitBox(target, dummy ? dummyBody : body));
+        const guard = target.guarding ? firstContact(samples, target.guardVolume) : null;
+        if (guard && (!hit || guard.order <= hit.order)) meets.push({ target, contact: guard, blocked: true });
+        else if (hit) meets.push({ target, contact: hit, dummy });
+      }
+      meets.sort((a, b) => a.contact.order - b.contact.order || Number(Boolean(b.blocked)) - Number(Boolean(a.blocked)));
+      for (const { target, contact, blocked, dummy } of meets) {
+        actor.struck.add(target);
+        this.recordImpact(blocked ? 'block' : 'hit', contact);
+        if (blocked) {
           target.block();
+          this.events.sound('block');
+          // End the drawn sweep at the exact contact, not the end of this simulation step.
+          this.recordSlash(actor.slash, [...samples.slice(0, Math.ceil(contact.order)), contact.capsule]);
+          actor.lastBlade = contact.capsule;
+          if (actor instanceof Fighter) actor.blockedAt(contact);
+          else {
+            actor.rebound = reboundPose(actor, contact);
+            actor.state = 'blockStagger';
+            actor.elapsed = 0;
+            actor.duration = rules.blockStagger;
+          }
           return true;
         }
-        if (!touches(sample, volume)) return false;
-        target.receiveDamage(damage);
-        if (target.id) this.events.sound('hit');
-        return true;
-      });
+        if (dummy) {
+          target.hit(damage);
+          this.events.damage(target.position, damage, 'hit');
+        } else target.receiveDamage(damage);
+        if (target !== this.player) this.events.sound('hit');
+        if (actor === this.player && !target.hp) this.kills++;
+      }
+      this.recordSlash(actor.slash, samples);
+      actor.lastBlade = current;
+      return false;
+    }
+
+    recordImpact(kind, contact) {
+      if (this.impacts.length >= feedback.impactLimit) this.impacts.shift();
+      this.impacts.push({ kind, position: contact.point, normal: contact.normal, time: this.clock });
     }
 
     recentStrikes(actor) { return actor.attackTrace.filter(sample => this.clock - sample.time <= 0.55); }
@@ -283,8 +304,8 @@
       }
       this.test = {
         position, yaw: player.yaw + Math.PI, state: 'windup', weapon, side: 1,
-        releaseHold: 0, elapsed: 0, timer: 0, hit: false, previous: null, shield: false,
-        slash: { samples: [], time: 0 },
+        releaseHold: 0, elapsed: 0, timer: 0, shield: false,
+        lastBlade: null, struck: new Set(), slash: { samples: [], time: 0 },
       };
       this.events.notice('正面から試験攻撃');
       this.events.sound('armed');
@@ -292,11 +313,7 @@
 
     testStrike() {
       const test = this.test, player = this.player;
-      const current = attackCapsule(test);
-      const samples = sweep(test.previous, current);
-      this.recordSlash(test.slash, samples);
-      if (!test.hit) test.hit = this.fighterContact(samples, player, rules.testDamage);
-      test.previous = current;
+      this.resolveStrike(test, test.struck.has(player) ? [] : [player], rules.testDamage);
     }
 
     tickTest(dt) {
@@ -315,11 +332,11 @@
         test.elapsed += dt;
         if (test.state === 'active') {
           this.testStrike();
-          if (test.elapsed >= weapon.active) {
+          if (test.state === 'active' && test.elapsed >= weapon.active) {
             test.state = 'recovery';
             test.elapsed = 0;
           }
-        } else if (test.elapsed >= weapon.recovery) {
+        } else if (test.elapsed >= (test.state === 'blockStagger' ? test.duration : weapon.recovery)) {
           this.test = null;
         }
       }
@@ -377,9 +394,10 @@
           const distance = Math.hypot(dx, dz);
           if (Math.abs(dy) > 0.9 || distance >= min) continue;
           const outward = distance > 0.001 ? [dx / distance, dz / distance] : [1, 0];
-          for (const [actor, sign] of [[a, -1], [b, 1]]) {
+          for (const [actor, other, sign] of [[a, b, -1], [b, a, 1]]) {
+            if (actor.staggered) continue;
             const [x, y, z] = actor.position;
-            const shift = (min - distance) * sign * 0.5;
+            const shift = (min - distance) * sign * (other.staggered ? 1 : 0.5);
             const point = this.collision.slide([x, z], outward.map(value => value * shift), y);
             actor.position = [point[0], y, point[1]];
           }

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { rules, clamp, mix, smooth, V, place, localize } = Warloop;
+  const { rules, clamp, mix, smooth, V, rotate, place, localize } = Warloop;
   const idleHand = [0.46, 1.22, -0.47];
   const idleBlade = V.unit([0.25, 0.83, -0.49]);
   const idleShield = [-0.57, 1.16, -0.43];
@@ -86,6 +86,18 @@
         shield: V.lerp(idleShield, [-0.78, 0.92, 0.26], flinch) };
       return blendPose(fighter.transitionPose, recoil, smooth(clamp(progress * 3, 0, 1)));
     }
+    if (state === 'blockStagger') {
+      const progress = clamp(elapsed / fighter.duration, 0, 1);
+      const { hand, blade, normal, pose: previous } = fighter.rebound;
+      const push = rules.reboundDistance * smooth(clamp(progress / 0.34, 0, 1));
+      const turn = smooth(clamp((progress - 0.16) / 0.21, 0, 1));
+      const pulled = {
+        ...previous, aim: 0,
+        hand: localize(V.add(hand, V.scale(normal, push)), fighter),
+        blade: rotate(V.unit(V.lerp(blade, normal, 0.27 * turn)), -fighter.yaw),
+      };
+      return blendPose(pulled, idlePose, smooth(clamp((progress - 0.36) / 0.64, 0, 1)));
+    }
     if (state === 'dead') return blendPose(fighter.transitionPose, idlePose, smooth(clamp(elapsed / 0.35, 0, 1)));
     return idlePose;
   }
@@ -141,10 +153,10 @@
     return true;
   }
 
-  function touches({ a, b, radius }, box) {
+  function capsuleContact({ a, b, radius }, box) {
     const { center, half, toLocal } = box;
     const start = V.sub(toLocal(a), center), end = V.sub(toLocal(b), center);
-    if (!segmentBox(start, end, [0, 0, 0], half, radius)) return false;
+    if (!segmentBox(start, end, [0, 0, 0], half, radius)) return null;
 
     // Between crossings of the box faces, squared distance to the box is quadratic.
     const delta = V.sub(end, start);
@@ -157,6 +169,7 @@
       }
     }
     breaks.sort((x, y) => x - y);
+    let nearest = null, minDistance = Infinity;
     for (let i = 1; i < breaks.length; i++) {
       const low = breaks[i - 1], high = breaks[i], mid = (low + high) / 2;
       let slope = 0, offset = 0;
@@ -168,13 +181,58 @@
         offset += delta[axis] * (start[axis] - nearest);
       }
       const t = slope ? clamp(-offset / slope, low, high) : mid;
-      let distance = 0;
-      for (let axis = 0; axis < 3; axis++) {
-        distance += Math.max(0, Math.abs(start[axis] + delta[axis] * t) - half[axis]) ** 2;
+      const axisPoint = V.add(start, V.scale(delta, t));
+      const surface = axisPoint.map((n, axis) => clamp(n, -half[axis], half[axis]));
+      const outward = V.sub(axisPoint, surface);
+      const distance = V.dot(outward, outward);
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearest = { surface, outward, t };
       }
-      if (distance <= radius ** 2 + 1e-10) return true;
     }
-    return false;
+    if (minDistance > radius ** 2 + 1e-10) return null;
+    const { surface, outward, t } = nearest;
+    if (minDistance < 1e-10) {
+      const distances = half.map((n, axis) => n - Math.abs(surface[axis]));
+      const face = distances.indexOf(Math.min(...distances));
+      outward[face] = Math.sign(surface[face]) || 1;
+      surface[face] = half[face] * outward[face];
+    }
+    const point = box.toWorld(V.add(center, surface));
+    const normal = V.unit(V.sub(box.toWorld(V.add(V.add(center, surface), outward)), point));
+    return { point, normal, bladeRatio: t };
+  }
+
+  const touches = (capsule, box) => Boolean(capsuleContact(capsule, box));
+  const lerpCapsule = (from, to, t) => ({ a: V.lerp(from.a, to.a, t), b: V.lerp(from.b, to.b, t), radius: to.radius });
+
+  function firstContact(samples, box) {
+    for (let i = 0; i < samples.length; i++) {
+      const hit = capsuleContact(samples[i], box);
+      if (!hit) continue;
+      if (!i) return { ...hit, capsule: samples[0], order: 0 };
+      let low = 0, high = 1, contact = hit;
+      for (let j = 0; j < 7; j++) {
+        const middle = (low + high) / 2;
+        const earlier = capsuleContact(lerpCapsule(samples[i - 1], samples[i], middle), box);
+        if (!earlier) low = middle;
+        else {
+          high = middle;
+          contact = earlier;
+        }
+      }
+      return { ...contact, capsule: lerpCapsule(samples[i - 1], samples[i], high), order: i - 1 + high };
+    }
+    return null;
+  }
+
+  function reboundPose(actor, contact) {
+    const { a, b } = contact.capsule;
+    const blade = V.unit(V.sub(b, a));
+    const axisPoint = V.lerp(a, b, contact.bladeRatio);
+    const offset = mix(actor.weapon.bladeStart, actor.weapon.bladeLength, contact.bladeRatio);
+    const hand = V.sub(axisPoint, V.scale(blade, offset));
+    return { hand, blade, normal: contact.normal, pose: pose(actor) };
   }
 
   class Fighter {
@@ -195,6 +253,7 @@
     enter(state, duration = 0) {
       const blend = blendStates.includes(state) || state === 'hitStagger' || state === 'dead';
       this.transitionPose = blend ? pose(this) : null;
+      if (state !== 'blockStagger') this.rebound = null;
       this.guardReleased = false;
       this.releasedAfter = null;
       this.state = state;
@@ -226,6 +285,7 @@
     get guarding() { return this.state === 'guard'; }
     get preparingGuard() { return this.state === 'guardSetup'; }
     get attacking() { return attackStates.includes(this.state) || this.state === 'cancelToAttack'; }
+    get staggered() { return this.state === 'hitStagger' || this.state === 'blockStagger'; }
     get slow() { return this.state !== 'idle'; }
     get guardVolume() {
       return hitBox(this, this.weapon.guardVolumes[this.shield ? 'shield' : 'sword'], equipmentFrame(this));
@@ -310,6 +370,11 @@
       if (!this.stamina) this.endGuard();
     }
 
+    blockedAt(contact) {
+      this.rebound = reboundPose(this, contact);
+      this.enter('blockStagger', rules.blockStagger);
+    }
+
     receiveDamage(damage) {
       if (this.state === 'dead') return;
       this.hp = Math.max(0, this.hp - damage);
@@ -339,7 +404,7 @@
         // Sample the final active pose before switching to recovery.
         this.elapsed = this.weapon.active;
         this.events.strike();
-        this.enter('recovery');
+        if (this.state === 'active') this.enter('recovery');
       } else if (this.state === 'recovery' && this.elapsed >= this.weapon.recovery) {
         this.enter('idle');
       } else if (this.preparingGuard && this.elapsed >= this.duration) {
@@ -354,7 +419,7 @@
         const releasedAfter = this.releasedAfter;
         this.beginCharge(releasedAfter ?? this.elapsed);
         if (releasedAfter !== null) this.releaseCharge();
-      } else if (['guardRecovery', 'attackAbort', 'hitStagger'].includes(this.state) &&
+      } else if ((this.staggered || this.state === 'guardRecovery' || this.state === 'attackAbort') &&
                  this.elapsed >= this.duration) {
         this.enter('idle');
       }
@@ -376,5 +441,5 @@
     return samples;
   }
 
-  Object.assign(Warloop, { Fighter, pose, equipmentFrame, attackCapsule, hitBox, segmentBox, sweep, touches });
+  Object.assign(Warloop, { Fighter, pose, equipmentFrame, attackCapsule, hitBox, segmentBox, sweep, touches, firstContact, reboundPose });
 })();

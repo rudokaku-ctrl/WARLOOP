@@ -43,7 +43,13 @@ button:active { filter: brightness(1.25); }
 #vignette {
   background: radial-gradient(ellipse, transparent 45%, #141c1b70 100%);
 }
-.hurting #vignette { box-shadow: inset 0 0 48px 8px #a73324a8; }
+#vignette::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 48px 8px #a73324a8;
+  opacity: var(--hurt, 0);
+}
 
 #vitals {
   position: absolute;

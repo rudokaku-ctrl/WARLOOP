@@ -60,17 +60,19 @@
     const spring = Math.sin(Math.PI * clamp(motion.jumpAge / 0.16, 0, 1)) * air;
     const breath = Math.sin(clock * 2.7 + actor.id * 0.9);
     const stagger = actor.state === 'hitStagger' ? Math.sin(clamp(actor.elapsed / actor.duration, 0, 1) * Math.PI) : 0;
+    const blocked = actor.state === 'blockStagger' ? Math.sin(clamp(actor.elapsed / actor.duration, 0, 1) * Math.PI) : 0;
     const death = actor.state === 'dead' ? smooth(clamp(actor.elapsed / 0.72, 0, 1)) : 0;
     const gear = pose(actor);
     const swing = actor.state === 'active' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.weapon.active, 0, 1)) : 0;
     const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * actor.side * 0.14) * (1 - gear.guard);
-    const lean = running * 0.20 + walking * 0.08 - stagger * 0.27 - swing * 0.12 + landing * 0.18;
+    const lean = running * 0.20 + walking * 0.08 - stagger * 0.27 - blocked * 0.17 - swing * 0.12 + landing * 0.18;
     const hipY = 0.87 + 0.008 * breath - landing * 0.105 - spring * 0.065 -
       walking * Math.cos(phase * 4 * Math.PI) * mix(0.025, 0.043, running);
     const hips = [Math.sin(phase * Math.PI * 2) * walking * 0.034, hipY, 0];
     const torso = point => {
       const [x, y, z] = rotate(V.sub(point, [0, 0.87, 0]), torsoTurn);
-      return V.add(hips, [x + dx * y * walking * 0.07, y, z + dz * y * lean + stagger * y * 0.26]);
+      return V.add(hips, [x + dx * y * walking * 0.07, y,
+        z + dz * y * lean + (stagger * 0.26 + blocked * 0.14) * y]);
     };
     const foot = sign => {
       const cycle = (phase + (sign > 0 ? 0.5 : 0)) % 1;
@@ -152,7 +154,8 @@
       }
     }
     const equipment = equipmentFrame(actor, gear);
-    const relaxed = 1 - Math.max(gear.aim, gear.guard);
+    const relaxed = actor.state === 'blockStagger' ? smooth(clamp(actor.elapsed / actor.duration, 0, 1)) ** 3
+      : 1 - Math.max(gear.aim, gear.guard);
     const sway = [Math.sin(phase * 2 * Math.PI) * walking * .024, breath * .012 * (1 - walking) +
       Math.cos(phase * 4 * Math.PI) * walking * .024 + air * .032, running * -.046];
     const arm = (point, sign = 1) => {
@@ -169,14 +172,21 @@
     for (const [sign, grip] of [[-1, left], [1, right]]) {
       const shoulder = torso([sign*.261,1.463,0.015]);
       const elbow = bend(shoulder, grip, .33, .32, [sign * .70, -.88, .22]);
-      const start = arm(shoulder, sign), middle = arm(elbow, sign), end = arm(grip, sign);
-      limb(start, middle, [[0,.094,.093],[.29,.102,.097],[.77,.076,.077],[1,.063,.064]], shades.cloth);
-      limb(start, V.lerp(start,middle,.51), [[0,.068,.078],[.33,.128,.116],[.72,.112,.106],[1,.085,.09]], shades.steel);
-      limb(middle, end, [[0,.067,.067],[.25,.085,.076],[.72,.065,.065],[1,.049,.055]], shades.darkSteel);
+      const start = arm(shoulder, sign), middle = drawHand(elbow, sign), end = drawHand(grip, sign);
+      if (!first) {
+        limb(start, middle, [[0,.094,.093],[.29,.102,.097],[.77,.076,.077],[1,.063,.064]], shades.cloth);
+        limb(start, V.lerp(start,middle,.51), [[0,.068,.078],[.33,.128,.116],[.72,.112,.106],[1,.085,.09]], shades.steel);
+      }
+      const forearm = first ? V.lerp(middle, end, 0.31) : middle;
+      limb(forearm, end, [[0,.067,.067],[.25,.085,.076],[.72,.065,.065],[1,.049,.055]], shades.darkSteel);
       limb(V.lerp(middle,end,.87), V.add(end,V.scale(V.unit(V.sub(end,middle)),.055)),
         [[0,.049,.051],[.52,.067,.056],[1,.058,.048]], shades.leather);
     }
-    drawGear(gear, arm, point => arm(point, -1), equipment.toWorld, tabard);
+    function drawHand(point, sign = 1) {
+      const offset = first ? V.scale([-0.048 * sign, 0.085, -0.18], relaxed) : [0, 0, 0];
+      return arm(V.add(point, offset), sign);
+    }
+    drawGear(gear, drawHand, point => drawHand(point, -1), equipment.toWorld, tabard);
   }
 
   Warloop.drawSoldier = drawSoldier;

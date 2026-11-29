@@ -33,7 +33,14 @@
       actor.yaw += clamp(facing, -settings.turnSpeed * dt, settings.turnSpeed * dt);
       const pitch = clamp(Math.atan2(dy, Math.max(0.3, distance)), -0.50, 0.50);
       actor.pitch += clamp(pitch - actor.pitch, -dt * 2, dt * 2);
+      if (actor.staggered) {
+        this.intent = 'wait';
+        this.hold = 0;
+        this.thinkIn = this.between(settings.reaction);
+        return [0, 0];
+      }
 
+      if (actor.state === 'dead' || target.state === 'dead') return [0, 0];
       this.hold -= dt;
       if (this.hold <= 0) {
         if (this.intent === 'attack') actor.attackUp();

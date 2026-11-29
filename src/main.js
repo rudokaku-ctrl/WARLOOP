@@ -2,7 +2,7 @@
   'use strict';
 
   const { World, Renderer, Mesh, TouchControls, ControlLayout, setupDisplay,
-    fieldMesh, sceneMesh, slashMesh, cameraFor, clamp, place, rules } = Warloop;
+    fieldMesh, sceneMesh, slashMesh, impactMesh, firstEye, cameraFor, clamp, place, feedback, rules, V } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
   const field = get('field');
@@ -21,12 +21,13 @@
   const states = {
     idle: '通常', charging: '溜め', windup: '予備動作', active: '攻撃判定', recovery: '攻撃硬直',
     guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', cancelToAttack: '攻撃への切替',
-    attackAbort: '攻撃中断', hitStagger: '被弾よろけ', dead: '終了',
+    attackAbort: '攻撃中断', hitStagger: '被弾よろけ', blockStagger: '弾かれよろけ', dead: '終了',
   };
   const sounds = {
     armed: [[285, 174, 0.12, 0.12, 'triangle']],
     swing: [[148, 46, 0.12, 0.11, 'sawtooth']],
     hit: [[135, 52, 0.12, 0.19, 'triangle']],
+    block: [[910, 375, 0.13, 0.12, 'triangle'], [1360, 795, 0.075, 0.045, 'sine']],
     heal: [[392, 523, 0.14, 0.14, 'sine'], [587, 784, 0.20, 0.14, 'sine', 0.11]],
   };
   let audio;
@@ -48,7 +49,7 @@
     }
   }
 
-  let noticeUntil = 0, hurtUntil = 0;
+  let noticeUntil = 0, hurtAt = -Infinity;
   const events = {
     notice(message) {
       notice.textContent = message;
@@ -62,7 +63,7 @@
       floaters.append(element);
       flashes.push({ element, position, type, at: performance.now() });
       if (type === 'hurt') {
-        hurtUntil = performance.now() + 320;
+        hurtAt = performance.now();
         playSound('hit');
       }
     },
@@ -98,6 +99,7 @@
       pitchDelta -= dy * sensitivity;
     },
     stopMoving() { world.dashing = false; },
+    actionLocked() { return world.player.staggered; },
   });
 
   function syncInput() {
@@ -120,7 +122,8 @@
     syncInput();
     flashes.length = 0;
     floaters.replaceChildren();
-    noticeUntil = hurtUntil = 0;
+    noticeUntil = 0;
+    hurtAt = -Infinity;
     get('entry').hidden = true;
     get('end').hidden = true;
     get('equipment').textContent = world.player.shield ? '盾を外して再開' : '盾を装備して再開';
@@ -200,7 +203,8 @@
     const chargeTime = heldFor ?? (released && player.chargeLevel ? player.releaseHold : 0);
     attack.style.setProperty('--charge', `${layout.editing ? 0 : clamp(chargeTime / duration, 0, 1) * 360}deg`);
     attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
-    game.classList.toggle('hurting', now < hurtUntil);
+    const red = 1 - clamp((now - hurtAt) / (feedback.hurtFade * 1000), 0, 1);
+    game.style.setProperty('--hurt', String(red ** 1.5));
     stick.classList.toggle('dashing', world.dashing);
     const crosshair = get('crosshair');
     const aim = first ? [field.clientWidth * 0.5, field.clientHeight * 0.5]
@@ -212,19 +216,26 @@
     }
     if (now >= noticeUntil) notice.textContent = '';
     if (debug) {
-      const stagger = state === 'hitStagger';
+      const lastImpact = world.impacts.at(-1);
+      const coords = values => values.map(value => value.toFixed(2)).join(', ');
+      const contact = lastImpact && world.clock - lastImpact.time <= 0.8
+        ? `${lastImpact.kind === 'block' ? '防御' : '命中'} (${coords(lastImpact.position)})` : '—';
+      const stagger = actor => actor.staggered ? `${states[actor.state]} ${Math.max(0, actor.duration - actor.elapsed).toFixed(2)}s` : '—';
       stats.textContent = [
         `${states[state]}  |  ${player.shield ? '盾あり' : '剣のみ'}`,
         `溜め ${charging || released ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
         `キャンセル ${player.cancelUsed ? '使用済' : '未使用'}`,
         `攻撃判定 ${state === 'active' ? '発生中' : world.recentAttack.length ? '直前の軌跡' : '—'}`,
-        `よろけ ${stagger ? (player.duration - player.elapsed).toFixed(2) + ' s' : '—'}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
+        `よろけ ${stagger(player)}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
+        `視点位置 (${coords(firstEye(world))})`,
+        `防御成立 ${player.didBlock ? '済' : '—'}  |  接触・演出 ${contact}`,
         `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? '接地' : '空中'}${world.dashing ? '・ダッシュ' : ''}`,
         `自動ジャンプ ${world.jumpPath ? '軌道あり' : world.jumpProbe?.hit ? '障害物を検出' : '—'}`,
       ].join('\n');
       get('enemyStats').textContent = world.enemies.map(enemy =>
         `敵 ${enemy.id}  ${states[enemy.state]}  HP ${Math.ceil(enemy.hp)}  ST ${Math.ceil(enemy.stamina)}  ` +
-        `キャンセル ${enemy.cancelUsed ? '済' : '未'}`).join('\n');
+        `キャンセル ${enemy.cancelUsed ? '済' : '未'}${enemy.didBlock ? ' 防御成立' : ''}` +
+        (enemy.staggered ? ` ${Math.max(0, enemy.duration - enemy.elapsed).toFixed(2)}s` : '')).join('\n');
     }
     for (let index = flashes.length - 1; index >= 0; index--) {
       const flash = flashes[index];
@@ -258,6 +269,7 @@
       }
       while (accumulator >= step) {
         world.tick(step, input.axes);
+        if (world.player.staggered) input.interruptActions();
         accumulator -= step;
       }
       if (world.player.state === 'dead') {
@@ -270,14 +282,20 @@
       yawDelta = pitchDelta = 0;
     }
     if (world.player.state === 'dead') {
-      world.advanceDefeat(world.player, Math.min(0.083, (now - previous) / 1000));
+      const dt = Math.min(0.083, (now - previous) / 1000);
+      if (!input.enabled) world.clock += dt;
+      world.advanceDefeat(world.player, dt);
       get('end').hidden = world.player.elapsed < 0.72;
     }
     previous = now;
     const { eye, pitch } = cameraFor(world, first);
+    const shake = (now - hurtAt) / (feedback.shakeTime * 1000);
+    const strength = feedback.shakeStrength * (1 - clamp(shake, 0, 1)) ** 2;
+    const cameraEye = strength > 0 ? V.add(eye, V.scale([Math.sin(shake * 24), Math.sin(shake * 31) * 0.58, 0], strength)) : eye;
     const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);
     slashMesh(slashes, world);
-    renderer.render(eye, world.player.yaw, pitch, dynamic, lines, slashes);
+    impactMesh(slashes, world, cameraEye);
+    renderer.render(cameraEye, world.player.yaw, pitch, dynamic, lines, slashes);
     updateHud(now);
     requestAnimationFrame(frame);
   }

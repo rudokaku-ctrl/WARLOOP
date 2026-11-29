@@ -1,7 +1,8 @@
 (() => {
   'use strict';
 
-  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, drawSoldier, body, dummyBody, hitBox, clamp, fenceParts, rules } = Warloop;
+  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, drawSoldier, body, dummyBody,
+    hitBox, clamp, fenceParts, rules, feedback } = Warloop;
   const paint = Object.fromEntries(Object.entries({
     dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
     limestone: 'aeb1a0', timber: '6d4d37', wood: '946d47', cloth: 'aa5439', gold: 'efba65',
@@ -10,6 +11,7 @@
     tabard: '2f5860', trim: 'd5ae61', dark: '20292b', cream: 'e1d4ac', mint: '99d0bb',
     attackDebug: 'ffad55', attackTrace: 'cb7655', guardDebug: '5fe1ee', bodyDebug: 'b9ef7d',
     obstacleDebug: 'af92ed', movementDebug: 'f7d680', jumpDebug: 'f2e677',
+    eyeDebug: '83e4ff', hitDebug: 'fff8b6', blockDebug: 'ffbd56',
   }).map(([name, color]) => [name, hex(color)]));
 
   function disk(mesh, x, y, z, rx, rz, color, sides = 28) {
@@ -241,6 +243,14 @@
     result.push(...a, 0, 1, 0, ...color, ...b, 0, 1, 0, ...color);
   }
 
+  function cross(lines, point, size, color) {
+    for (let i = 0; i < 3; i++) {
+      const offset = [0, 0, 0];
+      offset[i] = size;
+      line(lines, V.sub(point, offset), V.add(point, offset), color);
+    }
+  }
+
   function outline(result, volume, color) {
     const points = Array.from({ length: 8 }, (_, i) => volume.toWorld(volume.center.map((center, axis) =>
       center + volume.half[axis] * (i & (1 << axis) ? 1 : -1))));
@@ -362,8 +372,8 @@
     }
     if (world.test) {
       testMesh(mesh, world.test);
-      if (debug && world.test.state === 'active' && world.test.previous) {
-        capsuleOutline(lines, world.test.previous, paint.attackDebug);
+      if (debug && world.test.state === 'active' && world.test.lastBlade) {
+        capsuleOutline(lines, world.test.lastBlade, paint.attackDebug);
       }
     }
     const distant = enemy => Math.hypot(enemy.position[0] - world.player.position[0], enemy.position[2] - world.player.position[2]);
@@ -377,6 +387,11 @@
     if (debug) {
       movementOutline(lines, world);
       fighterOutline(lines, world, player);
+      if (!first && player.hp) cross(lines, firstEye(world), 0.085, paint.eyeDebug);
+      for (const impact of world.impacts) {
+        if (world.clock - impact.time > 0.8) continue;
+        cross(lines, impact.position, 0.088, impact.kind === 'block' ? paint.blockDebug : paint.hitDebug);
+      }
     }
     return lines;
   }
@@ -384,7 +399,7 @@
   function appendSlash(vertices, trail, actor, clock) {
     const effect = actor.weapon.slashEffect;
     if (!effect || trail.samples.length < 2) return;
-    if (actor.state !== 'active' && actor.state !== 'recovery') return;
+    if (actor.state !== 'active' && actor.state !== 'recovery' && actor.state !== 'blockStagger') return;
     const fade = actor.state === 'active' ? 1 : 1 - clamp((clock - trail.time) / effect.fade, 0, 1);
     if (fade <= 0) return;
 
@@ -438,12 +453,54 @@
     appendSlash(vertices, world.playerSlash, world.player, world.clock);
   }
 
+  function impactMesh(vertices, world, eye) {
+    for (const { kind, position, normal, time } of world.impacts) {
+      const effect = feedback[kind];
+      const age = (world.clock - time) / effect.time;
+      if (age >= 1) continue;
+      const tangent = V.unit(V.cross(normal, Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+      const bitangent = V.cross(normal, tangent);
+      const alpha = (1 - age) ** 2;
+      const origin = V.add(position, V.scale(normal, 0.018));
+      const billboard = (center, vector) => V.unit(V.cross(vector, V.sub(eye, center)));
+      const vertex = (point, tint, strength) => vertices.push(...point, ...tint, strength * alpha);
+      const white = [1, 1, 0.94];
+      for (let i = 0; i < effect.sparks; i++) {
+        const angle = time * 9.6 + i * Math.PI * 2 / effect.sparks;
+        const spread = V.add(V.scale(tangent, Math.cos(angle)), V.scale(bitangent, Math.sin(angle)));
+        const velocity = V.unit(V.add(spread, V.scale(normal, 0.30 + (i % 3) * 0.23)));
+        const distance = (0.18 + age * 0.82) * effect.reach * (i % 2 ? 0.72 : 1);
+        const head = V.add(origin, V.scale(velocity, distance));
+        const drift = V.scale(velocity, (kind === 'block' ? 0.11 : 0.048) * (1 - age * 0.6));
+        const side = V.scale(billboard(head, velocity), kind === 'block' ? 0.013 : 0.017);
+        vertex(V.sub(head, drift), effect.color, 0.0);
+        vertex(V.add(head, side), effect.color, 0.82);
+        vertex(V.sub(head, side), white, 0.92);
+      }
+      const pulse = (kind === 'block' ? 0.094 : 0.055) * (0.7 + 0.48 * age);
+      const look = V.unit(V.sub(eye, origin));
+      const side = V.scale(V.unit(V.cross([0, 1, 0], look)), pulse);
+      const up = V.scale(V.unit(V.cross(look, side)), pulse);
+      const corners = [V.add(origin, side), V.add(origin, up), V.sub(origin, side), V.sub(origin, up)];
+      for (let i = 0; i < corners.length; i++) {
+        vertex(origin, white, 0.94);
+        vertex(corners[i], effect.color, 0);
+        vertex(corners[(i + 1) % corners.length], effect.color, 0);
+      }
+    }
+  }
+
+  function firstEye(world) {
+    const bob = feedback.eyeBob * Math.sin(world.gait * 4 * Math.PI) * world.walkBlend;
+    return place(V.add(feedback.eye, [0, bob, 0]), world.player);
+  }
+
   function cameraFor(world, first) {
     const player = world.player;
     const dead = player.state === 'dead';
     const pitch = dead ? -0.26 : player.pitch - (first ? 0 : 0.12);
     if (first && !dead) {
-      return { eye: place([0, 1.72 + 0.021 * Math.sin(world.gait * 4 * Math.PI) * world.walkBlend, 0.18], player), pitch };
+      return { eye: firstEye(world), pitch };
     }
     const pivot = place([0, 1.43, 0], player);
     const offset = rotate([0.84, 0.32 - Math.sin(pitch) * 3.38, Math.cos(pitch) * 3.45], player.yaw);
@@ -458,5 +515,5 @@
     return { eye: V.add(pivot, V.scale(offset, distance)), pitch };
   }
 
-  Object.assign(Warloop, { fieldMesh, sceneMesh, slashMesh, cameraFor });
+  Object.assign(Warloop, { fieldMesh, sceneMesh, slashMesh, impactMesh, firstEye, cameraFor });
 })();
