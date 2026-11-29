@@ -37,14 +37,22 @@
     };
   }
 
+  function chargeProgress(held) {
+    return 0.16 * smooth(clamp(held / 0.24, 0, 1));
+  }
+
+  function attackPose(weapon, side, progress) {
+    return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 0.40)),
+      aim: smooth(clamp(progress / 0.16, 0, 1)) };
+  }
+
   function pose(fighter) {
     const { state, elapsed, weapon, side } = fighter;
     if (state === 'charging' || state === 'windup') {
       const held = state === 'charging' ? elapsed : fighter.releaseHold;
-      const start = 0.16 * smooth(clamp(held / 0.24, 0, 1));
+      const start = chargeProgress(held);
       const progress = state === 'charging' ? start : mix(start, 0.40, elapsed / weapon.windup);
-      return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 0.40)),
-        aim: smooth(clamp(progress / 0.16, 0, 1)) };
+      return attackPose(weapon, side, progress);
     }
     if (state === 'active' || state === 'recovery') {
       const progress = state === 'active'
@@ -57,7 +65,12 @@
     if (state === 'guard') return fighter.shield ? shieldGuardPose : swordGuardPose;
     if (blendStates.includes(state)) {
       const progress = clamp(elapsed / fighter.duration, 0, 1);
-      const target = state === 'guardSetup' ? (fighter.shield ? shieldGuardPose : swordGuardPose) : idlePose;
+      let target = idlePose;
+      if (state === 'guardSetup') target = fighter.shield ? shieldGuardPose : swordGuardPose;
+      if (state === 'cancelToAttack') {
+        const held = fighter.releasedAfter ?? Math.min(elapsed, fighter.duration);
+        target = attackPose(weapon, fighter.nextSide, chargeProgress(held));
+      }
       const current = blendPose(fighter.transitionPose, target, smooth(progress));
       if (state === 'cancelToAttack') {
         const shove = Math.sin(Math.PI * smooth(progress));
@@ -179,6 +192,7 @@
     enter(state, duration = 0) {
       this.transitionPose = blendStates.includes(state) ? pose(this) : null;
       this.guardReleased = false;
+      this.releasedAfter = null;
       this.state = state;
       this.elapsed = 0;
       this.duration = duration;
@@ -215,10 +229,11 @@
       return false;
     }
 
-    beginCharge() {
+    beginCharge(held = 0) {
       this.side = this.nextSide;
       this.level = 0;
       this.enter('charging');
+      this.elapsed = held;
     }
 
     attackDown() {
@@ -233,9 +248,12 @@
     }
 
     attackUp(interrupted = false) {
-      // Guard cancel commits the attack on press. Only an unfinished charge depends on release.
+      if (this.state === 'cancelToAttack') {
+        this.releasedAfter ??= this.elapsed;
+        return;
+      }
       if (this.state !== 'charging') return;
-      if (interrupted) this.enter('attackAbort', rules.guardRecovery);
+      if (interrupted && !this.cancelUsed) this.enter('attackAbort', rules.guardRecovery);
       else this.releaseCharge();
     }
 
@@ -321,10 +339,9 @@
           this.events.notice('防御解除　スタミナ切れ');
         }
       } else if (this.state === 'cancelToAttack' && this.elapsed >= this.duration) {
-        this.side = this.nextSide;
-        this.level = 0;
-        this.releaseHold = 0;
-        this.enter('windup');
+        const releasedAfter = this.releasedAfter;
+        this.beginCharge(releasedAfter ?? this.elapsed);
+        if (releasedAfter !== null) this.releaseCharge();
       } else if (['guardRecovery', 'attackAbort', 'hitStagger'].includes(this.state) &&
                  this.elapsed >= this.duration) {
         this.enter('idle');
