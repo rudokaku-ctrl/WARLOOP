@@ -82,7 +82,7 @@
         pointer.originX = pointer.x;
         pointer.originY = pointer.y;
         pointer.threshold = clamp((attack ?? guard).clientWidth * fraction, minDistance, maxDistance);
-        pointer.started = event.timeStamp;
+        if (role === 'guard') pointer.guardStarted = pointer.lastSample = event.timeStamp / 1000;
       }
       this.pointers.set(event.pointerId, pointer);
       this.surface.setPointerCapture(event.pointerId);
@@ -116,8 +116,8 @@
       if (!pointer) return;
       if (pointer.role === 'stick') this.readStick(pointer, event.clientX, event.clientY);
       else if (pointer.role === 'attack') this.tryFlick(pointer, event);
-      else if (pointer.role === 'guard' && this.handlers.preparingGuard()) this.tryDodge(pointer, event);
-      else if (pointer.role === 'look' || pointer.role === 'guard') {
+      else if (pointer.role === 'guard') this.readGuard(pointer, event);
+      else if (pointer.role === 'look') {
         this.handlers.look(event.clientX - pointer.x, event.clientY - pointer.y);
       }
       pointer.x = event.clientX;
@@ -133,18 +133,58 @@
       if (this.handlers.flick(direction)) finishAction(pointer);
     }
 
-    tryDodge(pointer, event) {
-      if (event.timeStamp - pointer.started > controls.dodgeFlick.maxTime * 1000) return;
-      const x = event.clientX - pointer.originX;
-      const y = pointer.originY - event.clientY;
-      if (Math.hypot(x, y) >= pointer.threshold && this.handlers.dodge([x, y])) pointer.role = 'inactive';
+    readGuard(pointer, event) {
+      const state = this.handlers.guardState();
+      const dx = event.clientX - pointer.x;
+      const dy = event.clientY - pointer.y;
+      const { maxTime, minSpeed, sampleTimeLimit } = controls.dodgeFlick;
+      const time = event.timeStamp / 1000;
+      // A pause while holding guard is not part of the speed of the next swipe.
+      const sampleTime = clamp(time - pointer.lastSample, 0.001, sampleTimeLimit);
+      pointer.lastSample = time;
+      if (state === 'guardSetup') {
+        const x = event.clientX - pointer.originX;
+        const y = pointer.originY - event.clientY;
+        if (time - pointer.guardStarted <= maxTime && Math.hypot(x, y) >= pointer.threshold &&
+            this.handlers.dodge([x, y])) pointer.role = 'inactive';
+        return;
+      }
+      const fast = state === 'guard' && Math.hypot(dx, dy) >= minSpeed * sampleTime;
+
+      // Hold the recent fast motion until it becomes a dodge or can be used for looking.
+      const pending = pointer.guardStroke;
+      if (pending && (!fast || time - pending.start > maxTime)) {
+        this.handlers.look(pending.x, pending.y);
+        pointer.guardStroke = null;
+      }
+      if (!fast) {
+        this.handlers.look(dx, dy);
+        return;
+      }
+      const stroke = pointer.guardStroke ?? { x: 0, y: 0, start: time - sampleTime };
+      stroke.x += dx;
+      stroke.y += dy;
+      if (Math.hypot(stroke.x, stroke.y) < pointer.threshold) {
+        if (pointer.guardStroke) return;
+        pointer.guardStroke = stroke;
+        window.setTimeout(() => {
+          if (pointer.role !== 'guard' || pointer.guardStroke !== stroke) return;
+          this.handlers.look(stroke.x, stroke.y);
+          pointer.guardStroke = null;
+        }, maxTime * 1000);
+        return;
+      }
+      if (this.handlers.dodge([stroke.x, -stroke.y])) pointer.role = 'inactive';
+      else this.handlers.look(stroke.x, stroke.y);
+      pointer.guardStroke = null;
     }
 
     up(event, interrupted = false) {
       const pointer = this.pointers.get(event.pointerId);
       if (!pointer) return;
       if (pointer.role === 'attack' && !interrupted) this.tryFlick(pointer, event);
-      if (pointer.role === 'guard' && !interrupted && this.handlers.preparingGuard()) this.tryDodge(pointer, event);
+      if (pointer.role === 'guard' && !interrupted) this.readGuard(pointer, event);
+      pointer.guardStroke = null;
       this.pointers.delete(event.pointerId);
       if (pointer.role === 'stick') {
         this.axes = [0, 0];

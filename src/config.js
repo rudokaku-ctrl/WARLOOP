@@ -66,7 +66,10 @@
       stickTravel: 0.36,
       stickDeadZone: 0.12,
       flick: { fraction: 0.24, minDistance: 19, maxDistance: 35, verticalBias: 1 },
-      dodgeFlick: { fraction: 0.27, minDistance: 20, maxDistance: 31, maxTime: 0.19 },
+      dodgeFlick: {
+        fraction: 0.27, minDistance: 20, maxDistance: 31,
+        maxTime: 0.19, minSpeed: 440, sampleTimeLimit: 0.035,
+      },
       dash: { enterDistance: 0.78, exitDistance: 0.66, enterAngle: 26, exitAngle: 34 },
     },
     rules: {
@@ -79,7 +82,7 @@
       blockRetreat: 0.43,
       reboundDistance: 0.28,
       walkSpeed: 2.45, sprintSpeed: 4.15, combatSpeed: 0.35,
-      dodge: { distance: 1.05, travel: 0.24, recovery: 0.14 },
+      dodge: { distance: 1.45, travel: 0.42, recovery: 0.14 },
       gravity: 16, jumpSpeed: 5.25, jumpMinRise: 0.09, jumpMaxRise: 0.68,
       jumpProbe: 0.78, radius: 0.32, height: 1.88, fieldLimit: 41,
       dummyHp: 92, dummyStagger: 0.26, dummyRespawn: 3.5, itemHeal: 35, itemRespawn: 12,

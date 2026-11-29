@@ -317,7 +317,8 @@
     }
 
     dodge([x, y], yaw = this.yaw) {
-      if (!this.motion?.grounded || (this.state !== 'idle' && !(this.preparingGuard && !this.cancelUsed))) return false;
+      const canStart = this.state === 'idle' || this.guarding || (this.preparingGuard && !this.cancelUsed);
+      if (!canStart || !this.motion?.grounded) return false;
       if (!Number.isFinite(x) || !Number.isFinite(y) || (!x && !y)) return false;
       this.enter('dodge', rules.dodge.travel + rules.dodge.recovery);
       this.dodgeDirection = rotate(V.unit([x, 0, -y]), yaw);

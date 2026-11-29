@@ -98,7 +98,7 @@
       if (down) return world.player.guardDown();
       world.player.guardUp(interrupted);
     },
-    preparingGuard() { return world.player.preparingGuard; },
+    guardState() { return world.player.state; },
     dodge(direction) { return world.player.dodge(direction, world.player.yaw + yawDelta); },
     look(dx, dy) {
       const sensitivity = 2.7 / Math.max(280, field.clientHeight);
