@@ -24,7 +24,7 @@
     attackAbort: '攻撃中断', hitStagger: '被弾よろけ', blockStagger: '弾かれよろけ', dead: '終了',
   };
   const impactLabels = { fence: '柵', rock: '岩', boulder: '岩', step: '石段', wall: '壁',
-    tower: '塔', ground: '地面', wood: '木材', stone: '石材', block: '防御', hit: '命中' };
+    tower: '塔', wood: '木材', stone: '石材', block: '防御', hit: '命中' };
   const sounds = {
     armed: [[285, 174, 0.12, 0.12, 'triangle']],
     swing: [[148, 46, 0.12, 0.11, 'sawtooth']],
@@ -32,7 +32,6 @@
     block: [[910, 375, 0.13, 0.12, 'triangle'], [1360, 795, 0.075, 0.045, 'sine']],
     wood: [[245, 91, 0.094, 0.17, 'triangle'], [510, 240, 0.055, 0.055, 'triangle']],
     stone: [[690, 306, 0.13, 0.12, 'triangle'], [1140, 625, 0.075, 0.052, 'sine']],
-    ground: [[118, 47, 0.10, 0.13, 'triangle'], [230, 100, 0.06, 0.04, 'triangle']],
     heal: [[392, 523, 0.14, 0.14, 'sine'], [587, 784, 0.20, 0.14, 'sine', 0.11]],
   };
   let audio;

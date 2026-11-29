@@ -89,7 +89,6 @@
       block: { time: 0.21, sparks: 8, reach: 0.43, color: [1, 0.81, 0.45] },
       wood: { time: 0.15, sparks: 5, reach: 0.25, color: [1, 0.78, 0.49] },
       stone: { time: 0.16, sparks: 6, reach: 0.29, color: [0.94, 0.92, 0.79] },
-      ground: { time: 0.14, sparks: 4, reach: 0.17, color: [0.86, 0.72, 0.49] },
     },
     weapon: {
       id: 'arming-sword', name: '片手剣', allowsShield: true,

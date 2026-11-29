@@ -200,15 +200,6 @@
     };
   }
 
-  const strikeGround = {
-    material: 'ground', obstacle: 'ground',
-    contact({ a, b, radius }) {
-      const bladeRatio = a[1] <= b[1] ? 0 : 1;
-      const [x, y, z] = bladeRatio === 0 ? a : b;
-      return y <= radius ? { point: [x, 0, z], normal: [0, 1, 0], bladeRatio } : null;
-    },
-  };
-
   class TerrainStrikeCollision {
     constructor(terrain, includeStructures = true) {
       this.solids = terrain.flatMap(block => {
@@ -231,7 +222,6 @@
       const radius = samples[0].radius;
       let nearest = null;
       const candidates = this.solids.filter(shape => touchesBounds(envelope, shape.bounds, radius));
-      if (envelope.min[1] <= radius) candidates.push(strikeGround);
       for (const shape of candidates) {
         const contact = firstContact(samples, shape);
         if (contact && (!nearest || contact.order < nearest.order)) {
