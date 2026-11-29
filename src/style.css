@@ -130,10 +130,13 @@ button:active { filter: brightness(1.25); }
   font: 10px/1.5 ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
-.legend { display: flex; gap: 8px; margin-top: 2px; font-size: 9px; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 2px; font-size: 9px; }
 .legend span:nth-child(1) { color: #ffab78; }
 .legend span:nth-child(2) { color: #89f3ff; }
 .legend span:nth-child(3) { color: #ccf9a3; }
+.legend span:nth-child(4) { color: #f7d680; }
+.legend span:nth-child(5) { color: #c5adef; }
+.legend span:nth-child(6) { color: #f2e677; }
 
 #crosshair {
   position: absolute;

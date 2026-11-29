@@ -217,7 +217,8 @@
         `キャンセル ${player.cancelUsed ? '使用済' : '未使用'}`,
         `攻撃判定 ${state === 'active' ? '発生中' : world.recentAttack.length ? '直前の軌跡' : '—'}`,
         `よろけ ${stagger ? (player.duration - player.elapsed).toFixed(2) + ' s' : '—'}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
-        `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? (world.dashing ? 'ダッシュ' : '接地') : '空中'}`,
+        `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? '接地' : '空中'}${world.dashing ? '・ダッシュ' : ''}`,
+        `自動ジャンプ ${world.jumpPath ? '軌道あり' : world.jumpProbe?.hit ? '障害物を検出' : '—'}`,
       ].join('\n');
     }
     for (let index = flashes.length - 1; index >= 0; index--) {

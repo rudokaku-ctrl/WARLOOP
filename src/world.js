@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { rules, controls, weapon, Fighter, clamp, rotate, V, attackCapsule, hitBox, sweep, touches } = Warloop;
+  const { rules, controls, weapon, Fighter, TerrainCollision, clamp, rotate, V, attackCapsule, hitBox, sweep, touches } = Warloop;
   const body = { center: [0, 0.98, 0], half: [0.32, 0.91, 0.25] };
   const dummyBody = { center: [0, 1.13, 0], half: [0.39, 0.65, 0.25] };
 
@@ -20,11 +20,6 @@
   const dummySpawns = [
     [0, 0, 0.05], [3.95, 0, -3.25], [4.92, 0, -3.36], [5.90, 0, -3.15], [-1.5, 0, -9.8],
   ];
-
-  function inside(obstacle, x, z, buffer) {
-    return Math.abs(x - obstacle.x) < obstacle.width / 2 + buffer &&
-      Math.abs(z - obstacle.z) < obstacle.depth / 2 + buffer;
-  }
 
   class Dummy {
     constructor(position) {
@@ -61,7 +56,7 @@
   }
 
   class World {
-    constructor(shield, events) {
+    constructor(shield, events, obstacles = terrain) {
       this.events = events;
       this.player = new Fighter({ weapon, shield }, {
         notice: events.notice,
@@ -75,7 +70,8 @@
         strike: () => this.playerStrike(),
         hurt: damage => events.damage(this.player.position, damage, 'hurt'),
       });
-      this.terrain = terrain;
+      this.terrain = obstacles;
+      this.collision = new TerrainCollision(obstacles);
       this.dummies = dummySpawns.map(position => new Dummy(position));
       this.items = [[-2.5, 0, 2.55], [7.4, 0, -6.5], [-7.5, 0, -8.5]].map(position => ({ position, cooldown: 0 }));
       this.struck = new Set();
@@ -86,57 +82,68 @@
       this.kills = 0;
       this.grounded = true;
       this.verticalSpeed = 0;
+      this.jumpSource = null;
+      this.jumpProbe = null;
+      this.jumpPath = null;
       this.speed = 0;
       this.dashing = false;
       this.gait = 0;
       this.clock = 0;
     }
 
-    groundAt(x, z, feet, buffer = 0.08) {
-      let top = 0;
-      for (const block of this.terrain) {
-        if (block.height <= feet && inside(block, x, z, buffer)) top = Math.max(top, block.height);
-      }
-      return top;
+    stepMovement([x, y, z], velocity, delta, dt) {
+      const nextVelocity = velocity - rules.gravity * dt;
+      const nextY = y + (velocity + nextVelocity) * 0.5 * dt;
+      const [nx, nz] = this.collision.slide([x, z], delta, Math.max(y, nextY));
+      const floor = this.collision.support([nx, nz], y);
+      const landed = nextVelocity <= 0 && nextY <= floor.height;
+      return {
+        position: [nx, landed ? floor.height : nextY, nz],
+        velocity: landed ? 0 : nextVelocity,
+        grounded: landed,
+        support: landed ? floor.part : null,
+      };
     }
 
-    blockedAt(x, z, feet) {
-      return this.terrain.some(block => block.height > feet + 0.025 && inside(block, x, z, rules.radius));
-    }
+    predictJump([x, y, z], direction, speed) {
+      this.jumpProbe = null;
+      if (!this.grounded) return false;
+      this.jumpPath = null;
+      if (speed < 0.5 || this.player.slow) return false;
+      const start = [x, z];
+      const distance = Math.min(rules.jumpProbe, speed * 0.23 + 0.09);
+      const reach = [direction[0] * distance, direction[2] * distance];
+      const hit = this.collision.cast(start, reach, y + rules.jumpMinRise);
+      this.jumpProbe = { start: [x, y, z], end: [x + reach[0], y, z + reach[1]], hit: Boolean(hit) };
+      if (!hit || hit.part.block === this.jumpSource || hit.part.top - y > rules.jumpMaxRise ||
+          direction[0] * hit.normal[0] + direction[2] * hit.normal[1] > -0.24) return false;
 
-    canJump(direction, speed) {
-      if (!this.grounded || speed < 0.5 || this.player.slow) return false;
-      const [x, y, z] = this.player.position;
-      let first = null;
-      const step = 0.09;
-      const probe = Math.min(rules.jumpProbe, speed * 0.23 + step);
-      for (let dist = step; dist <= probe; dist += step) {
-        const aheadX = x + direction[0] * dist, aheadZ = z + direction[2] * dist;
-        first = this.terrain.find(block => block.height > y + rules.jumpMinRise &&
-          inside(block, aheadX, aheadZ, rules.radius));
-        if (first) break;
+      const dt = 1 / 120;
+      // Run the same motion as the player through touchdown, including wall contacts.
+      const delta = [direction[0] * speed * dt, direction[2] * speed * dt];
+      let flight = { position: [x, y, z], velocity: rules.jumpSpeed };
+      const path = [flight.position];
+      const steps = Math.ceil((rules.jumpSpeed + Math.sqrt(rules.jumpSpeed ** 2 + 2 * rules.gravity * y)) / (rules.gravity * dt)) + 1;
+      let crossed = false;
+      for (let i = 0; i < steps; i++) {
+        flight = this.stepMovement(flight.position, flight.velocity, delta, dt);
+        const [nx, ny, nz] = flight.position;
+        const progress = (nx - x) * direction[0] + (nz - z) * direction[2];
+        if (progress > hit.time * distance + rules.radius * 0.45 && ny > y + rules.jumpMinRise &&
+            this.collision.nearObstacle(hit.part.block, [nx, nz], rules.radius)) crossed = true;
+        if (i % 5 === 0 || flight.grounded) path.push(flight.position);
+        if (!flight.grounded) continue;
+        if (!crossed || progress < hit.time * distance + rules.radius ||
+            flight.support?.block.kind === 'fence') return false;
+        this.jumpSource = hit.part.block;
+        this.jumpPath = path;
+        return true;
       }
-      if (!first || first.height - y > rules.jumpMaxRise) return false;
-
-      // Sample the reachable arc, including the surface we can land on.
-      const duration = 2 * rules.jumpSpeed / rules.gravity;
-      for (let time = 0.06; time < duration; time += 0.06) {
-        const dist = Math.max(0, time - 0.035) * speed;
-        const feet = y + rules.jumpSpeed * time - 0.5 * rules.gravity * time * time;
-        for (const block of this.terrain) {
-          if (!inside(block, x + direction[0] * dist, z + direction[2] * dist, rules.radius)) continue;
-          if (block.height - y > rules.jumpMaxRise) return false;
-          if (time > duration / 2 && feet < block.height &&
-              inside(block, x + direction[0] * dist, z + direction[2] * dist, 0.08)) return true;
-        }
-      }
-      return this.groundAt(x + direction[0] * speed * duration, z + direction[2] * speed * duration, y + rules.jumpMaxRise)
-        <= y + rules.jumpMaxRise;
+      return false;
     }
 
     move(dt, axes) {
       const player = this.player;
-      let [x, y, z] = player.position;
       const magnitude = Math.min(1, Math.hypot(...axes));
       const direction = rotate(V.unit([axes[0], 0, -axes[1]]), player.yaw);
       const dash = controls.dash;
@@ -146,35 +153,19 @@
       this.dashing = !player.slow && magnitude >= distanceLimit && angle <= angleLimit;
       const speed = (this.dashing ? rules.sprintSpeed : rules.walkSpeed) * magnitude *
         (player.slow ? rules.combatSpeed : 1) * player.weapon.moveScale;
-      if (this.canJump(direction, speed)) {
-        this.verticalSpeed = rules.jumpSpeed;
-        this.grounded = false;
-      }
-      const limit = rules.fieldLimit;
-      const nx = clamp(x + direction[0] * speed * dt, -limit, limit);
-      const nz = clamp(z + direction[2] * speed * dt, -limit, limit);
-      if (!this.blockedAt(nx, z, y)) x = nx;
-      if (!this.blockedAt(x, nz, y)) z = nz;
-      this.speed = Math.hypot(x - player.position[0], z - player.position[2]) / dt;
+      const [x, y, z] = player.position;
+      const start = this.collision.resolve([x, z], y);
+      if (this.grounded && this.jumpSource &&
+          !this.collision.nearObstacle(this.jumpSource, start, rules.radius + rules.jumpProbe)) this.jumpSource = null;
+      const position = [start[0], y, start[1]];
+      const jump = this.predictJump(position, direction, speed);
+      const move = this.stepMovement(position, jump ? rules.jumpSpeed : this.verticalSpeed,
+        [direction[0] * speed * dt, direction[2] * speed * dt], dt);
+      this.speed = Math.hypot(move.position[0] - start[0], move.position[2] - start[1]) / dt;
       this.gait += this.speed * dt * 3.95;
-
-      const floor = this.groundAt(x, z, y + 0.025);
-      this.grounded = this.verticalSpeed <= 0 && y <= floor + 0.025;
-      if (!this.grounded) {
-        const next = y + this.verticalSpeed * dt - 0.5 * rules.gravity * dt * dt;
-        this.verticalSpeed -= rules.gravity * dt;
-        if (next <= floor && this.verticalSpeed <= 0) {
-          this.verticalSpeed = 0;
-          this.grounded = true;
-          y = floor;
-        } else {
-          y = next;
-        }
-      } else {
-        this.verticalSpeed = 0;
-        y = floor;
-      }
-      player.position = [x, y, z];
+      this.verticalSpeed = move.velocity;
+      this.grounded = move.grounded;
+      player.position = move.position;
     }
 
     playerStrike() {
@@ -217,7 +208,7 @@
       const player = this.player;
       const forward = rotate([0, 0, -1], player.yaw);
       const position = V.add(player.position, V.scale(forward, 1.63));
-      if (this.blockedAt(position[0], position[2], position[1]) ||
+      if (!this.collision.clear([position[0], position[2]], position[1]) ||
           Math.abs(position[0]) > rules.fieldLimit || Math.abs(position[2]) > rules.fieldLimit) {
         this.events.notice('正面の空いた場所で試験できます');
         return;

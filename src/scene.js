@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, body, dummyBody, hitBox, clamp, segmentBox } = Warloop;
+  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, body, dummyBody, hitBox, clamp, fenceParts, rules } = Warloop;
   const paint = Object.fromEntries(Object.entries({
     dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
     limestone: 'aeb1a0', timber: '6d4d37', wood: '946d47', cloth: 'aa5439', gold: 'efba65',
@@ -9,6 +9,7 @@
     leather: '503e31', boot: '362f2b', steel: '8c9c9f', edge: 'ced6cb', iron: '505f65',
     tabard: '2f5860', trim: 'd5ae61', dark: '20292b', cream: 'e1d4ac', mint: '99d0bb',
     attackDebug: 'ffad55', attackTrace: 'cb7655', guardDebug: '5fe1ee', bodyDebug: 'b9ef7d',
+    obstacleDebug: 'af92ed', movementDebug: 'f7d680', jumpDebug: 'f2e677',
   }).map(([name, color]) => [name, hex(color)]));
 
   function disk(mesh, x, y, z, rx, rz, color, sides = 28) {
@@ -99,11 +100,10 @@
           mesh.box([seam, h * 0.44, z + d / 2], [0.022, h * 0.77, 0.013], paint.iron);
         }
       } else {
-        for (const f of [-0.45, 0, 0.45]) {
-          mesh.box([x + w * f, h / 2, z], [0.13, h, 0.15], paint.timber);
+        for (const part of fenceParts(block)) {
+          mesh.box([part.x, (part.bottom + part.top) / 2, part.z],
+            [part.width, part.top - part.bottom, part.depth], part.bottom === 0 ? paint.timber : paint.wood);
         }
-        mesh.box([x, h - 0.1, z], [w, 0.12, 0.11], paint.wood);
-        mesh.box([x, h - 0.33, z], [w, 0.10, 0.11], paint.wood);
       }
     }
     for (const [x, , z] of world.dummies.map(dummy => dummy.position)) {
@@ -267,6 +267,67 @@
     }
   }
 
+  function movementOutline(lines, world) {
+    const [x, y, z] = world.player.position;
+    const ring = Array.from({ length: 16 }, (_, i) => {
+      const angle = i * Math.PI / 8;
+      return [x + Math.cos(angle) * rules.radius, y + 0.01, z + Math.sin(angle) * rules.radius];
+    });
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const top = point => V.add(point, [0, rules.height, 0]);
+      line(lines, a, b, paint.movementDebug);
+      line(lines, top(a), top(b), paint.movementDebug);
+      if (i % 4 === 0) line(lines, a, top(a), paint.movementDebug);
+    }
+    for (const part of world.collision.parts) {
+      if (Math.hypot(part.block.x - x, part.block.z - z) > 9) continue;
+      const { top, bottom, profiles } = part;
+      if (profiles.length === 1) {
+        const { points } = profiles[0];
+        for (let i = 0; i < points.length; i++) {
+          const [ax, az] = points[i], [bx, bz] = points[(i + 1) % points.length];
+          line(lines, [ax, bottom, az], [bx, bottom, bz], paint.obstacleDebug);
+          line(lines, [ax, top, az], [bx, top, bz], paint.obstacleDebug);
+          line(lines, [ax, bottom, az], [ax, top, az], paint.obstacleDebug);
+        }
+      } else {
+        // These rings are sections of the actual collision hull at the player's foot height.
+        const points = world.collision.shape(part, y).points;
+        const foot = clamp(y, bottom, top) + 0.015;
+        for (let i = 0; i < points.length; i++) {
+          const [ax, az] = points[i], [bx, bz] = points[(i + 1) % points.length];
+          line(lines, [ax, foot, az], [bx, foot, bz], paint.obstacleDebug);
+        }
+      }
+    }
+    if (world.jumpProbe) {
+      const { start, end, hit } = world.jumpProbe;
+      const from = V.add(start, [0, rules.jumpMinRise, 0]);
+      const to = V.add(end, [0, rules.jumpMinRise, 0]);
+      const forward = V.unit(V.sub(to, from));
+      const side = [forward[2], 0, -forward[0]];
+      const color = hit ? paint.jumpDebug : paint.movementDebug;
+      line(lines, from, to, color);
+      for (const sign of [-1, 1]) {
+        const offset = V.scale(side, sign * rules.radius);
+        line(lines, V.add(from, offset), V.add(to, offset), color);
+      }
+      let last = V.add(to, V.scale(side, rules.radius));
+      for (let step = 1; step <= 8; step++) {
+        const angle = step * Math.PI / 8;
+        const next = V.add(to, V.scale(V.add(V.scale(side, Math.cos(angle)), V.scale(forward, Math.sin(angle))), rules.radius));
+        line(lines, last, next, color);
+        last = next;
+      }
+    }
+    if (world.jumpPath) {
+      for (let i = 1; i < world.jumpPath.length; i++) {
+        line(lines, world.jumpPath[i - 1], world.jumpPath[i], paint.jumpDebug);
+      }
+    }
+  }
+
   function capsuleOutline(lines, { a, b, radius }, color) {
     const direction = V.unit(V.sub(b, a));
     const tangent = V.unit(V.cross(direction, Math.abs(direction[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0]));
@@ -324,6 +385,7 @@
     const player = world.player;
     actorMesh(mesh, player, world.speed, world.gait, first && player.state !== 'dead');
     if (debug) {
+      movementOutline(lines, world);
       outline(lines, hitBox(player, body), paint.bodyDebug);
       if (player.guarding) outline(lines, player.guardVolume, paint.guardDebug);
       const active = player.state === 'active' ? world.lastBlade : null;
@@ -401,12 +463,12 @@
     const pivot = place([0, 1.43, 0], player);
     const offset = rotate([0.84, 0.32 - Math.sin(pitch) * 3.38, Math.cos(pitch) * 3.45], player.yaw);
     let distance = 1;
-    for (let part = 1; part >= 0.12; part -= 0.08) {
-      const eye = V.add(pivot, V.scale(offset, part));
-      const clipped = eye[1] < 0.22 || world.terrain.some(block =>
-        segmentBox(pivot, eye, [block.x, block.height / 2, block.z], [block.width / 2, block.height / 2, block.depth / 2], 0.12));
-      if (!clipped) { distance = part; break; }
-      distance = 0.12;
+    const steps = Math.ceil(V.length(offset) / 0.12);
+    for (let i = 1; i <= steps; i++) {
+      const eye = V.add(pivot, V.scale(offset, i / steps));
+      if (eye[1] >= 0.22 && world.collision.clear([eye[0], eye[2]], eye[1] - 0.12, 0.12, 0.24)) continue;
+      distance = Math.max(0.12, (i - 1) / steps);
+      break;
     }
     return { eye: V.add(pivot, V.scale(offset, distance)), pitch };
   }

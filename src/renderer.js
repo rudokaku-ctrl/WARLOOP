@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { V, rotate } = Warloop;
+  const { V, rotate, stoneFaces } = Warloop;
   const hex = color => [0, 1, 2].map(i => parseInt(color.slice(i * 2, i * 2 + 2), 16) / 255);
 
   class Mesh {
@@ -44,22 +44,8 @@
     }
 
     stone(center, [width, height, depth], color, seed = 1) {
-      const points = Array.from({ length: 8 }, (_, i) => {
-        const a = i / 8 * Math.PI * 2;
-        const r = 0.86 + 0.14 * Math.cos(i * 26.3 + seed);
-        return [Math.cos(a) * width * r / 2, 0, Math.sin(a) * depth * r / 2];
-      });
-      const at = (point, scale, y) => V.add(center, [point[0] * scale, y, point[2] * scale]);
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i], q = points[(i + 1) % points.length];
-        const pa = at(p, 0.73, 0), qa = at(q, 0.73, 0);
-        const pb = at(p, 1, height * 0.56), qb = at(q, 1, height * 0.56);
-        const pc = at(p, 0.62, height * (0.86 + 0.12 * Math.sin(seed + i * 9))), qc =
-          at(q, 0.62, height * (0.86 + 0.12 * Math.sin(seed + (i + 1) % points.length * 9)));
-        this.quad(pa, pb, qb, qa, color);
-        this.triangle(pb, pc, qb, color);
-        this.triangle(pc, qc, qb, color);
-        this.triangle(pc, V.add(center, [0, height, 0]), qc, color);
+      for (const face of stoneFaces(width, height, depth, seed)) {
+        this.triangle(...face.map(point => V.add(center, point)), color);
       }
     }
 

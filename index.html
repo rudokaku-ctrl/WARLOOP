@@ -10,16 +10,17 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/warloop-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/warloop-192.png">
-  <link rel="stylesheet" href="./src/style.css">
+  <link rel="stylesheet" href="./src/style.css?v=9">
   <script defer src="./src/config.js?v=8"></script>
   <script defer src="./src/combat.js?v=7"></script>
-  <script defer src="./src/world.js?v=8"></script>
-  <script defer src="./src/renderer.js?v=8"></script>
-  <script defer src="./src/scene.js?v=8"></script>
+  <script defer src="./src/terrain.js?v=9"></script>
+  <script defer src="./src/world.js?v=9"></script>
+  <script defer src="./src/renderer.js?v=9"></script>
+  <script defer src="./src/scene.js?v=9"></script>
   <script defer src="./src/input.js?v=7"></script>
   <script defer src="./src/layout.js"></script>
   <script defer src="./src/display.js"></script>
-  <script defer src="./src/main.js?v=8"></script>
+  <script defer src="./src/main.js?v=9"></script>
 </head>
 <body>
   <main id="game" aria-label="WARLOOP 訓練場">
@@ -42,7 +43,7 @@
         <button id="equipment" type="button">盾を外して再開</button>
       </div>
       <output id="stats"></output>
-      <div class="legend"><span>攻撃</span><span>防御</span><span>被弾</span></div>
+      <div class="legend"><span>攻撃</span><span>防御</span><span>被弾</span><span>移動</span><span>障害物</span><span>ジャンプ</span></div>
     </section>
     <div id="crosshair" aria-hidden="true"></div>
     <div id="feedback">
