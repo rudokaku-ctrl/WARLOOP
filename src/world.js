@@ -45,7 +45,7 @@
 
     hit(amount) {
       this.hp = Math.max(0, this.hp - amount);
-      this.stagger('hitStagger', rules.hitStagger);
+      this.stagger('hitStagger', rules.dummyStagger);
       if (!this.hp) this.respawn = rules.dummyRespawn;
     }
 
@@ -182,9 +182,9 @@
       return false;
     }
 
-    move(dt, axes, actor = this.player) {
+    move(dt, axes, actor = this.player, retreat = null) {
       const motion = actor.motion;
-      if (actor.staggered) axes = [0, 0];
+      if (actor.staggered || retreat) axes = [0, 0];
       const magnitude = Math.min(1, Math.hypot(...axes));
       const direction = rotate(V.unit([axes[0], 0, -axes[1]]), actor.yaw);
       const dash = controls.dash;
@@ -199,23 +199,34 @@
       if (motion.grounded && motion.jumpSource &&
           !this.collision.nearObstacle(motion.jumpSource, start, rules.radius + rules.jumpProbe)) motion.jumpSource = null;
       const position = [start[0], y, start[1]];
-      const jump = this.predictJump(position, direction, speed, actor);
+      const jump = !retreat && this.predictJump(position, direction, speed, actor);
+      if (retreat) {
+        motion.jumpProbe = null;
+        motion.jumpPath = null;
+      }
       const move = this.stepMovement(position, jump ? rules.jumpSpeed : motion.verticalSpeed,
-        [direction[0] * speed * dt, direction[2] * speed * dt], dt);
+        retreat ?? [direction[0] * speed * dt, direction[2] * speed * dt], dt);
       const dx = move.position[0] - start[0], dz = move.position[2] - start[1];
       const covered = Math.hypot(dx, dz);
       motion.speed = covered / dt;
       motion.velocity = [dx / dt, dz / dt];
       motion.runBlend += ((motion.dashing && motion.speed > 0.15 ? 1 : 0) - motion.runBlend) * Math.min(1, dt * 10);
-      motion.walkBlend += (Math.min(1, motion.speed / 0.9) - motion.walkBlend) * Math.min(1, dt * 13);
+      const walk = retreat ? 0 : Math.min(1, motion.speed / 0.9);
+      motion.walkBlend += (walk - motion.walkBlend) * Math.min(1, dt * 13);
       motion.stride = 1.19 + motion.runBlend * 0.52;
-      if (motion.grounded && move.grounded) motion.gait = (motion.gait + covered / motion.stride) % 1;
+      if (!retreat && motion.grounded && move.grounded) motion.gait = (motion.gait + covered / motion.stride) % 1;
       motion.jumpAge = move.grounded ? 0 : jump ? dt : motion.jumpAge + dt;
       motion.airborne += ((move.grounded ? 0 : 1) - motion.airborne) * Math.min(1, dt * 14);
       motion.landing = !motion.grounded && move.grounded ? 1 : Math.max(0, motion.landing - dt * 5);
       motion.verticalSpeed = move.velocity;
       motion.grounded = move.grounded;
       actor.position = move.position;
+    }
+
+    tickFighter(actor, dt, axes) {
+      const retreat = actor.retreatStep(dt);
+      actor.tick(dt);
+      if (actor.hp) this.move(dt, axes, actor, retreat);
     }
 
     playerStrike() {
@@ -346,16 +357,14 @@
       this.clock += dt;
       for (const dummy of this.dummies) dummy.tick(dt);
       if (this.player.state === 'dead') return;
-      this.player.tick(dt);
-      if (this.player.state !== 'dead') this.move(dt, axes);
+      this.tickFighter(this.player, dt, axes);
       for (const enemy of this.enemies) {
         if (enemy.state === 'dead') {
           this.advanceDefeat(enemy, dt);
           continue;
         }
         const input = enemy.controller.update(enemy, this.player, this.collision, dt, this.enemies);
-        enemy.tick(dt);
-        this.move(dt, input, enemy);
+        this.tickFighter(enemy, dt, input);
         if (this.player.state === 'dead') break;
       }
       this.separateFighters();

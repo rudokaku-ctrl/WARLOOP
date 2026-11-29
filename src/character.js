@@ -59,20 +59,26 @@
     const landing = smooth(motion.landing);
     const spring = Math.sin(Math.PI * clamp(motion.jumpAge / 0.16, 0, 1)) * air;
     const breath = Math.sin(clock * 2.7 + actor.id * 0.9);
-    const stagger = actor.state === 'hitStagger' ? Math.sin(clamp(actor.elapsed / actor.duration, 0, 1) * Math.PI) : 0;
-    const blocked = actor.state === 'blockStagger' ? Math.sin(clamp(actor.elapsed / actor.duration, 0, 1) * Math.PI) : 0;
+    const recoil = actor.staggerProgress;
+    const stagger = actor.state === 'hitStagger' ? Math.sin(recoil * Math.PI) : 0;
+    const blocked = actor.state === 'blockStagger' ? Math.sin(recoil * Math.PI) : 0;
+    const unsteady = stagger + blocked;
+    const retreat = rotate(actor.retreatDirection ?? [0, 0, 0], -actor.yaw);
+    const weightShift = Math.sin(recoil * Math.PI * 2) * unsteady;
     const death = actor.state === 'dead' ? smooth(clamp(actor.elapsed / 0.72, 0, 1)) : 0;
     const gear = pose(actor);
     const swing = actor.state === 'active' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.weapon.active, 0, 1)) : 0;
-    const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * actor.side * 0.14) * (1 - gear.guard);
+    const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * actor.side * 0.14) *
+      (1 - gear.guard) + weightShift * 0.16;
     const lean = running * 0.20 + walking * 0.08 - stagger * 0.27 - blocked * 0.17 - swing * 0.12 + landing * 0.18;
-    const hipY = 0.87 + 0.008 * breath - landing * 0.105 - spring * 0.065 -
+    const hipY = 0.87 + 0.008 * breath - landing * 0.105 - spring * 0.065 - unsteady * 0.115 -
       walking * Math.cos(phase * 4 * Math.PI) * mix(0.025, 0.043, running);
-    const hips = [Math.sin(phase * Math.PI * 2) * walking * 0.034, hipY, 0];
+    const hips = [Math.sin(phase * Math.PI * 2) * walking * 0.034 + weightShift * 0.055, hipY, 0];
     const torso = point => {
       const [x, y, z] = rotate(V.sub(point, [0, 0.87, 0]), torsoTurn);
-      return V.add(hips, [x + dx * y * walking * 0.07, y,
-        z + dz * y * lean + (stagger * 0.26 + blocked * 0.14) * y]);
+      const tip = (stagger * 0.27 + blocked * 0.18) * y;
+      return V.add(hips, [x + dx * y * walking * 0.07 + retreat[0] * tip, y,
+        z + dz * y * lean + retreat[2] * tip]);
     };
     const foot = sign => {
       const cycle = (phase + (sign > 0 ? 0.5 : 0)) % 1;
@@ -83,8 +89,12 @@
         : mix(-motion.stride * stance * 0.5, motion.stride * stance * 0.5, smooth(airbornePhase));
       const lift = Math.sin(Math.PI * airbornePhase) * mix(0.13, 0.24, running);
       const offset = travel * walking * (1 - air);
-      return [sign * 0.156 + dx * offset, 0.087 + lift * walking * (1 - air) + air * (sign > 0 ? 0.24 : 0.15),
-        dz * offset + air * (sign > 0 ? -0.21 : 0.20)];
+      const stepProgress = clamp((recoil - (sign > 0 ? 0.37 : 0.07)) / (sign > 0 ? 0.61 : 0.51), 0, 1);
+      const stepLift = Math.sin(Math.PI * stepProgress) * 0.13 * unsteady * (1 - air);
+      const stepOffset = unsteady * (smooth(stepProgress) - recoil) * 0.38 * (1 - air);
+      return [sign * (0.156 + 0.032 * unsteady) + dx * offset + retreat[0] * stepOffset,
+        0.087 + lift * walking * (1 - air) + air * (sign > 0 ? 0.24 : 0.15) + stepLift,
+        dz * offset + air * (sign > 0 ? -0.21 : 0.20) + retreat[2] * stepOffset];
     };
     const toWorld = ([x, y, z]) => {
       if (!death) return place([x, y, z], actor);

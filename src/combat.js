@@ -259,6 +259,7 @@
       this.state = state;
       this.elapsed = 0;
       this.duration = duration;
+      this.retreatDirection = this.staggered ? rotate([0, 0, 1], this.yaw) : null;
       if (state === 'idle') {
         this.cancelUsed = false;
         this.didBlock = false;
@@ -286,9 +287,20 @@
     get preparingGuard() { return this.state === 'guardSetup'; }
     get attacking() { return attackStates.includes(this.state) || this.state === 'cancelToAttack'; }
     get staggered() { return this.state === 'hitStagger' || this.state === 'blockStagger'; }
+    get staggerProgress() { return this.staggered ? clamp(this.elapsed / this.duration, 0, 1) : 0; }
     get slow() { return this.state !== 'idle'; }
     get guardVolume() {
       return hitBox(this, this.weapon.guardVolumes[this.shield ? 'shield' : 'sword'], equipmentFrame(this));
+    }
+
+    retreatStep(dt) {
+      if (!this.staggered) return null;
+      const start = this.staggerProgress;
+      const end = clamp((this.elapsed + dt) / this.duration, 0, 1);
+      // A smooth change in speed, independent of camera input and simulation tick size.
+      const distance = this.state === 'hitStagger' ? rules.hitRetreat : rules.blockRetreat;
+      const step = distance * (smooth(end) - smooth(start));
+      return [this.retreatDirection[0] * step, this.retreatDirection[2] * step];
     }
 
     spend(amount) {

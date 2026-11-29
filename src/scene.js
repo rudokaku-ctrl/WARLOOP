@@ -354,7 +354,7 @@
     mesh.data.length = 0;
     for (const dummy of world.dummies) {
       if (!dummy.hp && dummy.respawn < Warloop.rules.dummyRespawn - 0.42) continue;
-      const time = dummy.staggerTime / Warloop.rules.hitStagger;
+      const time = dummy.staggerTime / rules.dummyStagger;
       const wobble = Math.sin(time * Math.PI * 3) * time * 0.28;
       const sinking = dummy.hp ? 0 : clamp((Warloop.rules.dummyRespawn - dummy.respawn) / 0.42, 0, 1) * 1.80;
       const ground = V.add(dummy.position, [wobble, -sinking, 0]);
