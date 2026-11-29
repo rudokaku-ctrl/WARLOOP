@@ -123,12 +123,20 @@ button:active { filter: brightness(1.25); }
 }
 .labActions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 #lab button { padding: 4px; min-height: 32px; font-size: 10px; pointer-events: auto; }
-#stats {
+#stats, #enemyStats {
   display: block;
   margin-top: 5px;
   white-space: pre-wrap;
   font: 10px/1.5 ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
+}
+#enemyStats:empty { display: none; }
+#enemyStats {
+  padding-top: 3px;
+  border-top: 1px solid var(--border);
+  color: #f7cdaf;
+  font-size: 9px;
+  line-height: 1.28;
 }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 2px; font-size: 9px; }
 .legend span:nth-child(1) { color: #ffab78; }

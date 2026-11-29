@@ -138,6 +138,8 @@
     get('lab').hidden = !debug;
   });
   get('test').addEventListener('click', () => world.armTest());
+  get('spawnEnemy').addEventListener('click', () => world.spawnEnemy());
+  get('clearEnemies').addEventListener('click', () => world.clearEnemies());
   get('equipment').addEventListener('click', () => restart(!world.player.shield));
   get('settings').addEventListener('click', () => {
     settingsMenu.hidden = false;
@@ -220,6 +222,9 @@
         `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? '接地' : '空中'}${world.dashing ? '・ダッシュ' : ''}`,
         `自動ジャンプ ${world.jumpPath ? '軌道あり' : world.jumpProbe?.hit ? '障害物を検出' : '—'}`,
       ].join('\n');
+      get('enemyStats').textContent = world.enemies.map(enemy =>
+        `敵 ${enemy.id}  ${states[enemy.state]}  HP ${Math.ceil(enemy.hp)}  ST ${Math.ceil(enemy.stamina)}  ` +
+        `キャンセル ${enemy.cancelUsed ? '済' : '未'}`).join('\n');
     }
     for (let index = flashes.length - 1; index >= 0; index--) {
       const flash = flashes[index];
@@ -259,11 +264,14 @@
         running = false;
         input.enabled = false;
         input.reset();
-        get('end').hidden = false;
       }
     } else {
       accumulator = 0;
       yawDelta = pitchDelta = 0;
+    }
+    if (world.player.state === 'dead') {
+      world.advanceDefeat(world.player, Math.min(0.083, (now - previous) / 1000));
+      get('end').hidden = world.player.elapsed < 0.72;
     }
     previous = now;
     const { eye, pitch } = cameraFor(world, first);

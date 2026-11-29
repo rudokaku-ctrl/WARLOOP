@@ -80,10 +80,13 @@
       return current;
     }
     if (state === 'hitStagger') {
-      const flinch = Math.sin(Math.PI * clamp(elapsed / fighter.duration, 0, 1));
-      return { ...idlePose, hand: V.lerp(idleHand, [0.79, 0.98, 0.42], flinch),
+      const progress = clamp(elapsed / fighter.duration, 0, 1);
+      const flinch = Math.sin(Math.PI * progress);
+      const recoil = { ...idlePose, hand: V.lerp(idleHand, [0.79, 0.98, 0.42], flinch),
         shield: V.lerp(idleShield, [-0.78, 0.92, 0.26], flinch) };
+      return blendPose(fighter.transitionPose, recoil, smooth(clamp(progress * 3, 0, 1)));
     }
+    if (state === 'dead') return blendPose(fighter.transitionPose, idlePose, smooth(clamp(elapsed / 0.35, 0, 1)));
     return idlePose;
   }
 
@@ -190,7 +193,8 @@
     }
 
     enter(state, duration = 0) {
-      this.transitionPose = blendStates.includes(state) ? pose(this) : null;
+      const blend = blendStates.includes(state) || state === 'hitStagger' || state === 'dead';
+      this.transitionPose = blend ? pose(this) : null;
       this.guardReleased = false;
       this.releasedAfter = null;
       this.state = state;

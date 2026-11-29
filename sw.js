@@ -1,11 +1,11 @@
 'use strict';
 
 const cachePrefix = 'warloop-training-';
-const version = '9';
+const version = '10';
 const scope = self.registration.scope;
 const shell = [
   'index.html', 'manifest.webmanifest', 'icons/warloop-192.png', 'icons/warloop-512.png', 'src/style.css',
-  ...['config', 'combat', 'terrain', 'world', 'renderer', 'scene', 'input', 'layout', 'display', 'main'].map(name => `src/${name}.js`),
+  ...['config', 'combat', 'cpu', 'terrain', 'world', 'renderer', 'character', 'scene', 'input', 'layout', 'display', 'main'].map(name => `src/${name}.js`),
 ];
 const entry = new URL('index.html', scope).href;
 const assets = new Set(shell.map(path => new URL(path, scope).href));
