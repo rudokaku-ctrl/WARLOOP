@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { clamp, rules } = Warloop;
+  const { clamp, rules, V, rotate, firstContact } = Warloop;
   const epsilon = 1e-7;
   const skin = 0.003;
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -35,6 +35,211 @@
       { x, z, width: w, depth: 0.11, bottom: h - 0.16, top: h - 0.04 },
       { x, z, width: w, depth: 0.11, bottom: h - 0.38, top: h - 0.28 },
     ];
+  }
+
+  function castleParts() {
+    const z = -24;
+    const box = (center, size, paint, label, yaw = 0) => ({ shape: 'box', center, size, paint, label, yaw });
+    const beam = (a, b, radius, topRadius, paint) =>
+      ({ shape: 'beam', a, b, radius, topRadius, sides: 10, paint, label: 'tower' });
+    const parts = [];
+    for (let i = -9; i <= 9; i++) {
+      if (Math.abs(i) < 2) continue;
+      const x = i * 1.5;
+      parts.push(box([x, 0.65, z], [1.51, 1.3, 0.8], 'stone', 'wall'));
+      parts.push(box([x, 1.34, z], [1.51, 0.15, 1], 'limestone', 'wall'));
+      if (i % 2 === 0) parts.push(box([x, 1.57, z], [0.8, 0.36, 0.8], 'stone', 'wall'));
+    }
+    for (const x of [-3.05, 3.05]) {
+      parts.push(beam([x, 0, z], [x, 4.25, z], 1.5, 1.3, 'stone'));
+      parts.push(beam([x, 4.25, z], [x, 4.45, z], 1.43, 1.43, 'limestone'));
+      for (let i = 0; i < 8; i++) {
+        const angle = i / 8 * Math.PI * 2;
+        const center = [x + Math.cos(angle) * 1.17, 4.62, z + Math.sin(angle) * 1.17];
+        parts.push(box(center, [0.65, 0.46, 0.49], 'stone', 'tower', angle));
+      }
+    }
+    return parts;
+  }
+
+  function bounds(points) {
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const point of points) {
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i], point[i]);
+        max[i] = Math.max(max[i], point[i]);
+      }
+    }
+    return { min, max };
+  }
+
+  function touchesBounds(a, b, padding) {
+    for (let i = 0; i < 3; i++) {
+      if (a.max[i] + padding < b.min[i] || a.min[i] - padding > b.max[i]) return false;
+    }
+    return true;
+  }
+
+  function strikeBox({ center, size, yaw = 0 }, material, obstacle) {
+    const half = V.scale(size, 0.5);
+    const cos = Math.abs(Math.cos(yaw)), sin = Math.abs(Math.sin(yaw));
+    const extent = [half[0] * cos + half[2] * sin, half[1], half[0] * sin + half[2] * cos];
+    return {
+      center: [0, 0, 0], half, material, obstacle,
+      bounds: { min: V.sub(center, extent), max: V.add(center, extent) },
+      toLocal: point => rotate(V.sub(point, center), -yaw),
+      toWorld: point => V.add(center, rotate(point, yaw)),
+    };
+  }
+
+  // The castle's beams are vertical. These rings use the same vertex order as Mesh.beam().
+  function towerFaces({ a, b, radius, topRadius, sides }) {
+    const ring = (center, size, i) => {
+      const angle = i * 2 * Math.PI / sides;
+      return V.add(center, [size * Math.cos(angle), 0, size * Math.sin(angle)]);
+    };
+    const faces = [];
+    for (let i = 0; i < sides; i++) {
+      const p = ring(a, radius, i), q = ring(a, radius, i + 1);
+      const r = ring(b, topRadius, i), s = ring(b, topRadius, i + 1);
+      faces.push([p, r, s], [p, s, q], [a, p, q], [b, s, r]);
+    }
+    return faces;
+  }
+
+  function rockFaces({ x, z, width, depth, height }) {
+    const faces = stoneFaces(width * 1.04, height, depth * 1.04, x);
+    for (let i = 0; i < 8; i++) faces.push([[0, 0, 0], faces[i * 5][0], faces[i * 5 + 1][2]]);
+    return faces.map(face => face.map(p => V.add([x, 0, z], p)));
+  }
+
+  // The closest pair between two bounded segments, including endpoint and parallel cases.
+  function closestEdge(start, axis, a, edge) {
+    const offset = V.sub(start, a);
+    const aa = V.dot(axis, axis), bb = V.dot(edge, edge), ab = V.dot(axis, edge);
+    const ac = V.dot(axis, offset), bc = V.dot(edge, offset);
+    const det = aa * bb - ab * ab;
+    let bladeRatio = det > epsilon ? clamp((ab * bc - bb * ac) / det, 0, 1) : 0;
+    const along = (ab * bladeRatio + bc) / bb;
+    if ((along < 0 || along > 1) && aa > epsilon) {
+      bladeRatio = clamp((ab * clamp(along, 0, 1) - ac) / aa, 0, 1);
+    }
+    return { bladeRatio, point: V.add(a, V.scale(edge, clamp(along, 0, 1))) };
+  }
+
+  function triangle(points) {
+    const edges = points.map((p, i) => V.sub(points[(i + 1) % 3], p));
+    const normal = V.unit(V.cross(edges[0], edges[1]));
+    return {
+      points, edges, normal, bounds: bounds(points),
+      inward: edges.map(edge => V.cross(normal, edge)),
+    };
+  }
+
+  function insideFace(face, point) {
+    return face.points.every((a, i) => V.dot(V.sub(point, a), face.inward[i]) >= -epsilon);
+  }
+
+  function nearestOnFace(face, start, end, axis, consider) {
+    const first = V.dot(V.sub(start, face.points[0]), face.normal);
+    const last = V.dot(V.sub(end, face.points[0]), face.normal);
+    if (first * last <= 0 && Math.abs(first - last) > epsilon) {
+      const t = first / (first - last);
+      const point = V.add(start, V.scale(axis, t));
+      if (insideFace(face, point)) {
+        consider(t, point, face.normal);
+        return;
+      }
+    }
+    for (const [point, distance, t] of [[start, first, 0], [end, last, 1]]) {
+      const projected = V.sub(point, V.scale(face.normal, distance));
+      if (insideFace(face, projected)) consider(t, projected, face.normal);
+    }
+    face.points.forEach((p, i) => {
+      const { bladeRatio, point } = closestEdge(start, axis, p, face.edges[i]);
+      consider(bladeRatio, point, face.normal);
+    });
+  }
+
+  function strikeMesh(points, obstacle) {
+    const faces = points.map(triangle);
+    return {
+      bounds: bounds(points.flat()), material: 'stone', obstacle,
+      contact({ a, b, radius }) {
+        const bladeBounds = bounds([a, b]);
+        const axis = V.sub(b, a);
+        let closest = null, distance = radius ** 2 + epsilon;
+        const consider = (bladeRatio, point, faceNormal) => {
+          const outward = V.sub(V.add(a, V.scale(axis, bladeRatio)), point);
+          const gap = V.dot(outward, outward);
+          if (gap >= distance) return;
+          distance = gap;
+          const normal = gap > epsilon && V.dot(outward, faceNormal) > 0 ? V.unit(outward) : faceNormal;
+          closest = { point, normal, bladeRatio };
+        };
+        for (const face of faces) {
+          if (touchesBounds(bladeBounds, face.bounds, radius)) nearestOnFace(face, a, b, axis, consider);
+        }
+        if (closest) return closest;
+        // A blade already entirely inside a solid must still stop. The closed mesh's
+        // first surface on an upward ray distinguishes a point inside from one below it.
+        let rise = Infinity, inside = false;
+        for (const face of faces) {
+          if (Math.abs(face.normal[1]) <= epsilon || a[0] < face.bounds.min[0] || a[0] > face.bounds.max[0] ||
+              a[2] < face.bounds.min[2] || a[2] > face.bounds.max[2]) continue;
+          const offset = V.dot(V.sub(face.points[0], a), face.normal) / face.normal[1];
+          if (offset < 0 || offset >= rise || !insideFace(face, [a[0], a[1] + offset, a[2]])) continue;
+          rise = offset;
+          inside = face.normal[1] > 0;
+        }
+        if (!inside) return null;
+        distance = Infinity;
+        for (const face of faces) nearestOnFace(face, a, b, axis, consider);
+        return closest;
+      },
+    };
+  }
+
+  const strikeGround = {
+    material: 'ground', obstacle: 'ground',
+    contact({ a, b, radius }) {
+      const bladeRatio = a[1] <= b[1] ? 0 : 1;
+      const [x, y, z] = bladeRatio === 0 ? a : b;
+      return y <= radius ? { point: [x, 0, z], normal: [0, 1, 0], bladeRatio } : null;
+    },
+  };
+
+  class TerrainStrikeCollision {
+    constructor(terrain, includeStructures = true) {
+      this.solids = terrain.flatMap(block => {
+        if (block.kind === 'rock' || block.kind === 'boulder') return [strikeMesh(rockFaces(block), block.kind)];
+        const parts = block.kind === 'fence' ? fenceParts(block) : [{ ...block, bottom: 0, top: block.height }];
+        return parts.map(({ x, z, width, depth, bottom, top }) => strikeBox(
+          { center: [x, (bottom + top) / 2, z], size: [width, top - bottom, depth] },
+          block.material ?? (block.kind === 'fence' ? 'wood' : 'stone'), block.kind,
+        ));
+      });
+      if (includeStructures) {
+        this.solids.push(...castleParts().map(part => part.shape === 'box' ? strikeBox(part, 'stone', part.label)
+          : strikeMesh(towerFaces(part), part.label)));
+      }
+    }
+
+    firstContact(samples) {
+      if (!samples.length) return null;
+      const envelope = bounds(samples.flatMap(({ a, b }) => [a, b]));
+      const radius = samples[0].radius;
+      let nearest = null;
+      const candidates = this.solids.filter(shape => touchesBounds(envelope, shape.bounds, radius));
+      if (envelope.min[1] <= radius) candidates.push(strikeGround);
+      for (const shape of candidates) {
+        const contact = firstContact(samples, shape);
+        if (contact && (!nearest || contact.order < nearest.order)) {
+          nearest = { ...contact, material: shape.material, obstacle: shape.obstacle };
+        }
+      }
+      return nearest;
+    }
   }
 
   function polygon(points) {
@@ -249,5 +454,5 @@
     }
   }
 
-  Object.assign(Warloop, { TerrainCollision, stoneFaces, fenceParts });
+  Object.assign(Warloop, { TerrainCollision, TerrainStrikeCollision, stoneFaces, fenceParts, castleParts });
 })();

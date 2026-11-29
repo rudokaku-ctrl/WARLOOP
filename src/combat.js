@@ -209,15 +209,16 @@
   const touches = (capsule, box) => Boolean(capsuleContact(capsule, box));
   const lerpCapsule = (from, to, t) => ({ a: V.lerp(from.a, to.a, t), b: V.lerp(from.b, to.b, t), radius: to.radius });
 
-  function firstContact(samples, box) {
+  function firstContact(samples, shape) {
+    const query = shape.contact ? capsule => shape.contact(capsule) : capsule => capsuleContact(capsule, shape);
     for (let i = 0; i < samples.length; i++) {
-      const hit = capsuleContact(samples[i], box);
+      const hit = query(samples[i]);
       if (!hit) continue;
       if (!i) return { ...hit, capsule: samples[0], order: 0 };
       let low = 0, high = 1, contact = hit;
       for (let j = 0; j < 7; j++) {
         const middle = (low + high) / 2;
-        const earlier = capsuleContact(lerpCapsule(samples[i - 1], samples[i], middle), box);
+        const earlier = query(lerpCapsule(samples[i - 1], samples[i], middle));
         if (!earlier) low = middle;
         else {
           high = middle;
@@ -392,7 +393,7 @@
       if (!this.stamina) this.endGuard();
     }
 
-    blockedAt(contact) {
+    reboundAt(contact) {
       this.rebound = reboundPose(this, contact);
       this.enter('blockStagger', rules.blockStagger);
     }
@@ -461,5 +462,6 @@
     return samples;
   }
 
-  Object.assign(Warloop, { Fighter, pose, equipmentFrame, attackCapsule, hitBox, segmentBox, sweep, touches, firstContact, reboundPose });
+  Object.assign(Warloop, { Fighter, pose, equipmentFrame, attackCapsule, hitBox, segmentBox, sweep, touches,
+    capsuleContact, firstContact, reboundPose });
 })();

@@ -2,7 +2,7 @@
   'use strict';
 
   const { V, rotate, place, Mesh, hex, pose, equipmentFrame, drawSoldier, body, dummyBody,
-    hitBox, clamp, fenceParts, rules, feedback } = Warloop;
+    hitBox, clamp, fenceParts, castleParts, rules, feedback } = Warloop;
   const paint = Object.fromEntries(Object.entries({
     dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
     limestone: 'aeb1a0', timber: '6d4d37', wood: '946d47', cloth: 'aa5439', gold: 'efba65',
@@ -121,21 +121,9 @@
     tent(mesh, 12.7, -17.7, paint.cream);
     tent(mesh, 16.8, -18.7, paint.cloth);
     tent(mesh, -13.5, -16.5, paint.tabard);
-    for (let i = -9; i <= 9; i++) {
-      const x = i * 1.5;
-      if (Math.abs(i) < 2) continue;
-      mesh.box([x, 0.65, -24], [1.51, 1.3, 0.8], paint.stone);
-      mesh.box([x, 1.34, -24], [1.51, 0.15, 1], paint.limestone);
-      if (i % 2 === 0) mesh.box([x, 1.57, -24], [0.8, 0.36, 0.8], paint.stone);
-    }
-    for (const x of [-3.05, 3.05]) {
-      mesh.beam([x,0,-24], [x,4.25,-24], 1.5, paint.stone, 10, 1.3);
-      mesh.beam([x,4.25,-24], [x,4.45,-24], 1.43, paint.limestone, 10);
-      for (let i = 0; i < 8; i++) {
-        const angle = i / 8 * Math.PI * 2;
-        mesh.box([x + Math.cos(angle) * 1.17, 4.62, -24 + Math.sin(angle) * 1.17],
-          [0.65, 0.46, 0.49], paint.stone, angle);
-      }
+    for (const part of castleParts()) {
+      if (part.shape === 'box') mesh.box(part.center, part.size, paint[part.paint], part.yaw);
+      else mesh.beam(part.a, part.b, part.radius, paint[part.paint], part.sides, part.topRadius);
     }
     return mesh;
   }
@@ -390,7 +378,7 @@
       if (!first && player.hp) cross(lines, firstEye(world), 0.085, paint.eyeDebug);
       for (const impact of world.impacts) {
         if (world.clock - impact.time > 0.8) continue;
-        cross(lines, impact.position, 0.088, impact.kind === 'block' ? paint.blockDebug : paint.hitDebug);
+        cross(lines, impact.position, 0.088, paint[impact.kind + 'Debug'] ?? feedback[impact.kind].color);
       }
     }
     return lines;

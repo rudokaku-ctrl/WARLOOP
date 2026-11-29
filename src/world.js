@@ -2,7 +2,7 @@
   'use strict';
 
   const { rules, feedback, controls, weapon, Fighter, EnemyController, trainingAI,
-    TerrainCollision, clamp, rotate, V, attackCapsule, hitBox, sweep, firstContact, reboundPose } = Warloop;
+    TerrainCollision, TerrainStrikeCollision, clamp, rotate, V, attackCapsule, hitBox, sweep, firstContact, reboundPose } = Warloop;
   const body = { center: [0, 0.98, 0], half: [0.32, 0.91, 0.25] };
   const dummyBody = { center: [0, 1.13, 0], half: [0.39, 0.65, 0.25] };
 
@@ -71,6 +71,7 @@
       this.nextEnemy = 1;
       this.terrain = obstacles;
       this.collision = new TerrainCollision(obstacles);
+      this.strikeCollision = new TerrainStrikeCollision(obstacles, obstacles === terrain);
       this.dummies = dummySpawns.map(position => new Dummy(position));
       this.items = [[-2.5, 0, 2.55], [7.4, 0, -6.5], [-7.5, 0, -8.5]].map(position => ({ position, cooldown: 0 }));
       this.impacts = [];
@@ -225,8 +226,11 @@
 
     tickFighter(actor, dt, axes) {
       const retreat = actor.retreatStep(dt);
+      const windingUp = actor.state === 'windup';
       actor.tick(dt);
       if (actor.hp) this.move(dt, axes, actor, retreat);
+      if (actor.state === 'windup' || (windingUp && actor.state === 'active')) this.checkWindup(actor);
+      else actor.windupBlade = null;
     }
 
     playerStrike() {
@@ -249,33 +253,24 @@
     resolveStrike(actor, targets, damage) {
       const current = attackCapsule(actor);
       const samples = sweep(actor.lastBlade, current);
-      const meets = [];
+      const obstacle = this.terrainContact(actor, samples);
+      const meets = obstacle ? [{ contact: obstacle, stop: obstacle.material }] : [];
       for (const target of targets) {
         const dummy = target instanceof Dummy;
         const hit = firstContact(samples, hitBox(target, dummy ? dummyBody : body));
         const guard = target.guarding ? firstContact(samples, target.guardVolume) : null;
-        if (guard && (!hit || guard.order <= hit.order)) meets.push({ target, contact: guard, blocked: true });
+        if (guard && (!hit || guard.order <= hit.order)) meets.push({ target, contact: guard, stop: 'block' });
         else if (hit) meets.push({ target, contact: hit, dummy });
       }
-      meets.sort((a, b) => a.contact.order - b.contact.order || Number(Boolean(b.blocked)) - Number(Boolean(a.blocked)));
-      for (const { target, contact, blocked, dummy } of meets) {
-        actor.struck.add(target);
-        this.recordImpact(blocked ? 'block' : 'hit', contact);
-        if (blocked) {
-          target.block();
-          this.events.sound('block');
-          // End the drawn sweep at the exact contact, not the end of this simulation step.
-          this.recordSlash(actor.slash, [...samples.slice(0, Math.ceil(contact.order)), contact.capsule]);
-          actor.lastBlade = contact.capsule;
-          if (actor instanceof Fighter) actor.blockedAt(contact);
-          else {
-            actor.rebound = reboundPose(actor, contact);
-            actor.state = 'blockStagger';
-            actor.elapsed = 0;
-            actor.duration = rules.blockStagger;
-          }
+      meets.sort((a, b) => a.contact.order - b.contact.order || Number(Boolean(b.stop)) - Number(Boolean(a.stop)));
+      for (const { target, contact, stop, dummy } of meets) {
+        if (target) actor.struck.add(target);
+        if (stop) {
+          if (target) target.block();
+          this.stopStrike(actor, contact, stop, samples);
           return true;
         }
+        this.recordImpact('hit', contact);
         if (dummy) {
           target.hit(damage);
           this.events.damage(target.position, damage, 'hit');
@@ -288,9 +283,44 @@
       return false;
     }
 
+    terrainContact(actor, samples) {
+      // World surfaces use the blade's physical thickness. Character hit tolerance stays unchanged.
+      const radius = actor.weapon.terrainBladeRadius ?? actor.weapon.bladeRadius;
+      return this.strikeCollision.firstContact(samples.map(sample => ({ ...sample, radius })));
+    }
+
+    checkWindup(actor) {
+      const blade = attackCapsule(actor);
+      const samples = sweep(actor.windupBlade, blade);
+      actor.windupBlade = blade;
+      const contact = this.terrainContact(actor, samples);
+      if (!contact) return false;
+      this.stopStrike(actor, contact, contact.material);
+      return true;
+    }
+
+    stopStrike(actor, contact, kind, samples) {
+      this.recordImpact(kind, contact);
+      this.events.sound(kind);
+      if (samples) {
+        const traced = samples.slice(0, Math.ceil(contact.order));
+        // Keep the exact contact as the final trail sample, even when it is the first sample.
+        traced.push(contact.capsule);
+        this.recordSlash(actor.slash, traced);
+      }
+      actor.lastBlade = contact.capsule;
+      if (actor instanceof Fighter) actor.reboundAt(contact);
+      else {
+        actor.rebound = reboundPose(actor, contact);
+        actor.state = 'blockStagger';
+        actor.elapsed = 0;
+        actor.duration = rules.blockStagger;
+      }
+    }
+
     recordImpact(kind, contact) {
       if (this.impacts.length >= feedback.impactLimit) this.impacts.shift();
-      this.impacts.push({ kind, position: contact.point, normal: contact.normal, time: this.clock });
+      this.impacts.push({ kind, obstacle: contact.obstacle, position: contact.point, normal: contact.normal, time: this.clock });
     }
 
     recentStrikes(actor) { return actor.attackTrace.filter(sample => this.clock - sample.time <= 0.55); }
@@ -333,6 +363,7 @@
       test.timer += dt;
       if (test.state === 'windup') {
         test.elapsed = clamp(test.timer / rules.testDelay, 0, 1) * weapon.windup;
+        if (this.checkWindup(test)) return;
         if (test.timer >= rules.testDelay) {
           test.state = 'active';
           test.elapsed = 0;
