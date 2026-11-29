@@ -314,7 +314,7 @@
         return;
       }
       this.test = {
-        position, yaw: player.yaw + Math.PI, state: 'windup', weapon, side: 1,
+        position, yaw: player.yaw + Math.PI, state: 'windup', weapon, attackDirection: 'left',
         releaseHold: 0, elapsed: 0, timer: 0, shield: false,
         lastBlade: null, struck: new Set(), slash: { samples: [], time: 0 },
       };

@@ -25,8 +25,8 @@
     };
   }
 
-  function clipPose(weapon, side, progress) {
-    const frames = weapon.motion[side > 0 ? 0 : 1];
+  function clipPose(weapon, direction, progress) {
+    const frames = weapon.motion[direction];
     const end = frames.findIndex(frame => progress <= frame.at);
     const to = frames[Math.max(1, end)];
     const from = frames[Math.max(0, end - 1)];
@@ -41,25 +41,28 @@
     return 0.16 * smooth(clamp(held / 0.24, 0, 1));
   }
 
-  function attackPose(weapon, side, progress) {
-    return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 0.40)),
+  function attackPose(weapon, direction, progress) {
+    return { ...idlePose, ...clipPose(weapon, direction, clamp(progress, 0, 0.40)),
       aim: smooth(clamp(progress / 0.16, 0, 1)) };
   }
 
   function pose(fighter) {
-    const { state, elapsed, weapon, side } = fighter;
+    const { state, elapsed, weapon, attackDirection } = fighter;
     if (state === 'charging' || state === 'windup') {
       const held = state === 'charging' ? elapsed : fighter.releaseHold;
       const start = chargeProgress(held);
-      const progress = state === 'charging' ? start : mix(start, 0.40, elapsed / weapon.windup);
-      return attackPose(weapon, side, progress);
+      const ready = attackPose(weapon, 'left', start);
+      if (state === 'charging') return ready;
+      const phase = clamp(elapsed / weapon.windup, 0, 1);
+      const selected = attackPose(weapon, attackDirection, mix(start, 0.40, phase));
+      return attackDirection === 'left' ? selected : blendPose(ready, selected, smooth(clamp(phase * 2.5, 0, 1)));
     }
     if (state === 'active' || state === 'recovery') {
       const progress = state === 'active'
         ? mix(0.40, 0.75, elapsed / weapon.active)
         : mix(0.75, 1, elapsed / weapon.recovery);
-      const shield = side < 0 ? V.lerp(idleShield, [-0.70, 0.87, -0.07], Math.sin(progress * Math.PI)) : idleShield;
-      return { ...idlePose, ...clipPose(weapon, side, clamp(progress, 0, 1)), shield,
+      const shield = attackDirection === 'right' ? V.lerp(idleShield, [-0.70, 0.87, -0.07], Math.sin(progress * Math.PI)) : idleShield;
+      return { ...idlePose, ...clipPose(weapon, attackDirection, clamp(progress, 0, 1)), shield,
         aim: 1 - smooth(clamp((progress - 0.75) / 0.25, 0, 1)) };
     }
     if (state === 'guard') return fighter.shield ? shieldGuardPose : swordGuardPose;
@@ -68,8 +71,8 @@
       let target = idlePose;
       if (state === 'guardSetup') target = fighter.shield ? shieldGuardPose : swordGuardPose;
       if (state === 'cancelToAttack') {
-        const held = fighter.releasedAfter ?? Math.min(elapsed, fighter.duration);
-        target = attackPose(weapon, fighter.nextSide, chargeProgress(held));
+        const held = fighter.pendingFlick?.held ?? Math.min(elapsed, fighter.duration);
+        target = attackPose(weapon, 'left', chargeProgress(held));
       }
       const current = blendPose(fighter.transitionPose, target, smooth(progress));
       if (state === 'cancelToAttack') {
@@ -245,8 +248,7 @@
       this.pitch = -0.055;
       this.hp = rules.maxHp;
       this.stamina = rules.maxStamina;
-      this.side = 1;
-      this.nextSide = 1;
+      this.attackDirection = 'left';
       this.enter('idle');
     }
 
@@ -255,7 +257,7 @@
       this.transitionPose = blend ? pose(this) : null;
       if (state !== 'blockStagger') this.rebound = null;
       this.guardReleased = false;
-      this.releasedAfter = null;
+      this.pendingFlick = null;
       this.state = state;
       this.elapsed = 0;
       this.duration = duration;
@@ -267,7 +269,7 @@
     }
 
     get chargeTime() {
-      if (this.state === 'charging' || (this.state === 'cancelToAttack' && this.releasedAfter === null)) {
+      if (this.state === 'charging' || (this.state === 'cancelToAttack' && !this.pendingFlick)) {
         return this.elapsed;
       }
       return null;
@@ -314,7 +316,6 @@
     }
 
     beginCharge(held = 0) {
-      this.side = this.nextSide;
       this.level = 0;
       this.enter('charging');
       this.elapsed = held;
@@ -331,17 +332,26 @@
       return false;
     }
 
-    attackUp(interrupted = false) {
-      if (this.state === 'cancelToAttack') {
-        this.releasedAfter ??= this.elapsed;
-        return;
-      }
-      if (this.state !== 'charging') return;
-      if (interrupted && !this.cancelUsed) this.enter('attackAbort', rules.guardRecovery);
-      else this.releaseCharge();
+    attackUp() {
+      if (this.chargeTime === null) return;
+      if (this.state === 'charging' && !this.cancelUsed && this.elapsed < 0.035) this.enter('idle');
+      else this.enter('attackAbort', rules.guardRecovery);
     }
 
-    releaseCharge() {
+    attackFlick(direction) {
+      const held = this.chargeTime;
+      if (held === null || !Object.hasOwn(this.weapon.motion, direction) ||
+          !this.canAfford(this.weapon.attackCost[0])) return false;
+      if (this.state === 'cancelToAttack') {
+        this.pendingFlick = { direction, held };
+      } else {
+        this.releaseCharge(direction);
+      }
+      return true;
+    }
+
+    releaseCharge(direction) {
+      this.attackDirection = direction;
       this.level = this.chargeLevel;
       this.releaseHold = this.elapsed;
       this.enter('windup');
@@ -399,9 +409,8 @@
       if (this.state === 'dead') return;
       this.stamina = Math.min(rules.maxStamina, this.stamina + rules.staminaRegen * dt);
       this.elapsed += dt;
-      if (this.state === 'charging' && this.elapsed >= this.weapon.chargeAt.at(-1)) {
-        if (this.chargeLevel < this.weapon.chargeAt.length - 1) this.events.notice('現在のスタミナで攻撃');
-        this.releaseCharge();
+      if (this.state === 'charging') {
+        this.elapsed = Math.min(this.elapsed, this.weapon.chargeAt.at(-1));
       } else if (this.state === 'windup' && this.elapsed >= this.weapon.windup) {
         const cost = this.weapon.attackCost[this.level];
         if (!this.canAfford(cost)) {
@@ -409,7 +418,6 @@
           return;
         }
         this.spend(cost);
-        this.nextSide = -this.side;
         this.enter('active');
         this.events.swing(this.level);
       } else if (this.state === 'active' && this.elapsed >= this.weapon.active) {
@@ -428,9 +436,9 @@
           this.events.notice('防御解除　スタミナ切れ');
         }
       } else if (this.state === 'cancelToAttack' && this.elapsed >= this.duration) {
-        const releasedAfter = this.releasedAfter;
-        this.beginCharge(releasedAfter ?? this.elapsed);
-        if (releasedAfter !== null) this.releaseCharge();
+        const flick = this.pendingFlick;
+        this.beginCharge(flick?.held ?? this.elapsed);
+        if (flick) this.releaseCharge(flick.direction);
       } else if ((this.staggered || this.state === 'guardRecovery' || this.state === 'attackAbort') &&
                  this.elapsed >= this.duration) {
         this.enter('idle');

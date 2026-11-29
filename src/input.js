@@ -59,7 +59,8 @@
       const target = event.target;
       if (target.closest('#tools, #lab, .overlay, #rotation, #layoutBar')) return;
       const bounds = this.surface.getBoundingClientRect();
-      let role = target.closest('#attack') ? 'attack' : target.closest('#guard') ? 'guard' :
+      const attack = target.closest('#attack');
+      let role = attack ? 'attack' : target.closest('#guard') ? 'guard' :
         this.layout.containsMove(event.clientX, event.clientY) ? 'stick' :
           event.clientX - bounds.left >= bounds.width * 0.5 ? 'look' : null;
       if (!role) return;
@@ -70,6 +71,12 @@
       if (role !== 'look' && [...this.pointers.values()].some(pointer => pointer.role === role)) return;
       event.preventDefault();
       const pointer = { role, x: event.clientX, y: event.clientY };
+      if (role === 'attack') {
+        const { fraction, minDistance, maxDistance } = controls.flick;
+        pointer.originX = pointer.x;
+        pointer.originY = pointer.y;
+        pointer.threshold = clamp(attack.clientWidth * fraction, minDistance, maxDistance);
+      }
       this.pointers.set(event.pointerId, pointer);
       this.surface.setPointerCapture(event.pointerId);
       if (role === 'stick') this.mountStick(pointer, event.clientX, event.clientY);
@@ -101,14 +108,25 @@
       const pointer = this.pointers.get(event.pointerId);
       if (!pointer) return;
       if (pointer.role === 'stick') this.readStick(pointer, event.clientX, event.clientY);
+      else if (pointer.role === 'attack') this.tryFlick(pointer, event);
       else this.handlers.look(event.clientX - pointer.x, event.clientY - pointer.y);
       pointer.x = event.clientX;
       pointer.y = event.clientY;
     }
 
+    tryFlick(pointer, event) {
+      const dx = event.clientX - pointer.originX;
+      const dy = event.clientY - pointer.originY;
+      if (!(Math.hypot(dx, dy) >= pointer.threshold)) return;
+      const direction = Math.abs(dy) * controls.flick.verticalBias > Math.abs(dx)
+        ? (dy < 0 ? 'up' : 'down') : (dx < 0 ? 'left' : 'right');
+      if (this.handlers.flick(direction)) pointer.role = 'look';
+    }
+
     up(event, interrupted = false) {
       const pointer = this.pointers.get(event.pointerId);
       if (!pointer) return;
+      if (pointer.role === 'attack' && !interrupted) this.tryFlick(pointer, event);
       this.pointers.delete(event.pointerId);
       if (pointer.role === 'stick') {
         this.axes = [0, 0];

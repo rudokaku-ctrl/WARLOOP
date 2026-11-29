@@ -10,19 +10,19 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/warloop-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/warloop-192.png">
-  <link rel="stylesheet" href="./src/style.css?v=11">
-  <script defer src="./src/config.js?v=12"></script>
-  <script defer src="./src/combat.js?v=12"></script>
-  <script defer src="./src/cpu.js?v=11"></script>
+  <link rel="stylesheet" href="./src/style.css?v=13">
+  <script defer src="./src/config.js?v=13"></script>
+  <script defer src="./src/combat.js?v=13"></script>
+  <script defer src="./src/cpu.js?v=13"></script>
   <script defer src="./src/terrain.js?v=9"></script>
-  <script defer src="./src/world.js?v=12"></script>
+  <script defer src="./src/world.js?v=13"></script>
   <script defer src="./src/renderer.js?v=9"></script>
-  <script defer src="./src/character.js?v=12"></script>
+  <script defer src="./src/character.js?v=13"></script>
   <script defer src="./src/scene.js?v=12"></script>
-  <script defer src="./src/input.js?v=11"></script>
+  <script defer src="./src/input.js?v=13"></script>
   <script defer src="./src/layout.js"></script>
   <script defer src="./src/display.js"></script>
-  <script defer src="./src/main.js?v=11"></script>
+  <script defer src="./src/main.js?v=13"></script>
 </head>
 <body>
   <main id="game" aria-label="WARLOOP 訓練場">
@@ -63,10 +63,11 @@
         <span class="symbol shieldSymbol" aria-hidden="true"></span>
         <span class="actionLabel">防御</span>
       </button>
-      <button id="attack" class="action" data-control="attack" type="button" aria-label="攻撃">
+      <button id="attack" class="action" data-control="attack" type="button" aria-label="フリックで攻撃">
         <span class="ring" aria-hidden="true"></span>
+        <span class="flickDirections" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span class="symbol swordSymbol" aria-hidden="true"></span>
-        <span class="actionLabel">攻撃</span>
+        <span class="actionLabel">フリックで攻撃</span>
       </button>
     </div>
     <section id="settingsMenu" class="overlay" aria-labelledby="settingsTitle" hidden>
@@ -87,7 +88,7 @@
       <div class="panel">
         <p class="eyebrow">野営地の訓練場</p>
         <h1>WARLOOP</h1>
-        <p>左下を押して移動スティックを出し、右をなぞって視点操作。<br>攻撃・防御を押した指でも視点が動きます。</p>
+        <p>左下で移動。右をなぞって視点操作。<br>攻撃ボタンから上下左右にフリック。長押しで溜めます。</p>
         <label class="kit"><input id="withShield" type="checkbox" checked> 盾を装備する</label>
         <button id="start" class="primary" type="button">訓練を始める</button>
       </div>

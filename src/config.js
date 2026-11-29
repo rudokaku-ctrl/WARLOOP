@@ -38,6 +38,20 @@
     { at: 0.75, hand: [0.78, 1.22, -0.40], blade: [0.86, -0.13, -0.48] },
     slash.at(-1),
   ];
+  const risingSlash = [
+    slash[0],
+    { at: 0.40, hand: [0.55, 0.98, -0.27], blade: [0.41, -0.77, -0.48] },
+    { at: 0.60, hand: [0.22, 1.29, -0.66], blade: [-0.08, 0.05, -0.99] },
+    { at: 0.75, hand: [-0.26, 1.64, -0.39], blade: [-0.27, 0.83, -0.47] },
+    slash.at(-1),
+  ];
+  const overheadSlash = [
+    slash[0],
+    { at: 0.40, hand: [0.33, 1.77, -0.18], blade: [0.09, 0.95, -0.29] },
+    { at: 0.60, hand: [0.16, 1.52, -0.61], blade: [0.02, -0.04, -0.99] },
+    { at: 0.75, hand: [0.06, 1.03, -0.53], blade: [-0.03, -0.86, -0.50] },
+    slash.at(-1),
+  ];
 
   window.Warloop = {
     clamp, mix, smooth, V, rotate, place, localize,
@@ -49,6 +63,7 @@
       moveZone: { width: 0.40, height: 0.62, initial: [0, 1] },
       stickTravel: 0.36,
       stickDeadZone: 0.12,
+      flick: { fraction: 0.24, minDistance: 19, maxDistance: 35, verticalBias: 1 },
       dash: { enterDistance: 0.78, exitDistance: 0.66, enterAngle: 26, exitAngle: 34 },
     },
     rules: {
@@ -78,7 +93,8 @@
       damage: 28, chargeDamage: [1, 1.48, 2.12],
       attackCost: [14, 23, 35], chargeAt: [0, 0.32, 0.90],
       windup: 0.28, active: 0.22, recovery: 0.32, cancelToAttackTime: 0.19,
-      bladeStart: 0.12, bladeLength: 1.12, bladeRadius: 0.105, motion: [slash, reverseSlash],
+      bladeStart: 0.12, bladeLength: 1.12, bladeRadius: 0.105,
+      motion: { left: slash, right: reverseSlash, up: risingSlash, down: overheadSlash },
       slashEffect: {
         color: [1, 1, 1], opacity: 0.42, rimOpacity: 0.68, fade: 0.12,
         // Along the strike capsule, from the near cap to the far cap.

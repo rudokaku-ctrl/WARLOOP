@@ -85,10 +85,11 @@
     get('layoutBar'));
   let yawDelta = 0, pitchDelta = 0;
   const input = new TouchControls(game, stick, layout, {
-    attack(down, interrupted) {
+    attack(down) {
       if (down) return world.player.attackDown();
-      world.player.attackUp(interrupted);
+      world.player.attackUp();
     },
+    flick(direction) { return world.player.attackFlick(direction); },
     guard(down, interrupted) {
       if (down) return world.player.guardDown();
       world.player.guardUp(interrupted);
@@ -188,7 +189,7 @@
     const chargedLabel = player.chargeLevel === maxLevel ? '最大溜め' : `溜め ${player.chargeLevel + 1}`;
     attack.dataset.engaged = String(!layout.editing && attacking);
     guard.dataset.engaged = String(!layout.editing && guarding);
-    let attackLabel = '攻撃';
+    let attackLabel = 'フリックで攻撃';
     if (!layout.editing) {
       if (charging || (released && player.chargeLevel > 0)) attackLabel = chargedLabel;
       else if (state === 'cancelToAttack') attackLabel = '攻撃へ';
@@ -225,7 +226,8 @@
         `${states[state]}  |  ${player.shield ? '盾あり' : '剣のみ'}`,
         `溜め ${charging || released ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
         `キャンセル ${player.cancelUsed ? '使用済' : '未使用'}`,
-        `攻撃判定 ${state === 'active' ? '発生中' : world.recentAttack.length ? '直前の軌跡' : '—'}`,
+        `攻撃判定 ${state === 'active' ? '発生中' : world.recentAttack.length ? '直前の軌跡' : '—'}` +
+        (released ? ` 方向 ${{ left: '←', right: '→', up: '↑', down: '↓' }[player.attackDirection]}` : ''),
         `よろけ ${stagger(player)}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
         `視点位置 (${coords(firstEye(world))})`,
         `防御成立 ${player.didBlock ? '済' : '—'}  |  接触・演出 ${contact}`,

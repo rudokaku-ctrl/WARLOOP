@@ -42,8 +42,8 @@
 
       if (actor.state === 'dead' || target.state === 'dead') return [0, 0];
       this.hold -= dt;
-      if (this.hold <= 0) {
-        if (this.intent === 'attack') actor.attackUp();
+      if (this.hold <= 0 || (this.intent === 'attack' && actor.chargeTime >= actor.weapon.chargeAt.at(-1))) {
+        if (this.intent === 'attack') actor.attackFlick(this.random() < 0.5 ? 'left' : 'right');
         if (this.intent === 'guard') actor.guardUp();
         if (this.intent === 'attack' || this.intent === 'guard') this.intent = 'wait';
       }

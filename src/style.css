@@ -250,6 +250,26 @@ button:active { filter: brightness(1.25); }
 #attack {
   --base-diameter: clamp(66px, 21dvh, 108px);
 }
+#attack .actionLabel {
+  font-size: clamp(10px, 3.3dvh, 16px);
+  white-space: nowrap;
+}
+.flickDirections {
+  position: absolute;
+  inset: 0;
+  opacity: .62;
+}
+.flickDirections i {
+  position: absolute;
+  width: clamp(4px, 1.55dvh, 8px);
+  aspect-ratio: 1;
+  background: #e8cc93;
+  clip-path: polygon(50% 0, 100% 75%, 50% 56%, 0 75%);
+}
+.flickDirections i:nth-child(1) { top: 8%; left: 50%; transform: translateX(-50%); }
+.flickDirections i:nth-child(2) { top: 45%; right: 8%; transform: rotate(90deg); }
+.flickDirections i:nth-child(3) { bottom: 8%; left: 50%; transform: translateX(-50%) rotate(180deg); }
+.flickDirections i:nth-child(4) { top: 45%; left: 8%; transform: rotate(-90deg); }
 #guard {
   --base-diameter: clamp(58px, 17.5dvh, 90px);
 }

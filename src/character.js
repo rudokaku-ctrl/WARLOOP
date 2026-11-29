@@ -68,7 +68,8 @@
     const death = actor.state === 'dead' ? smooth(clamp(actor.elapsed / 0.72, 0, 1)) : 0;
     const gear = pose(actor);
     const swing = actor.state === 'active' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.weapon.active, 0, 1)) : 0;
-    const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * actor.side * 0.14) *
+    const twist = actor.attackDirection === 'left' ? 1 : actor.attackDirection === 'right' ? -1 : 0;
+    const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * twist * 0.14) *
       (1 - gear.guard) + weightShift * 0.16;
     const lean = running * 0.20 + walking * 0.08 - stagger * 0.27 - blocked * 0.17 - swing * 0.12 + landing * 0.18;
     const hipY = 0.87 + 0.008 * breath - landing * 0.105 - spring * 0.065 - unsteady * 0.115 -
