@@ -1,7 +1,7 @@
 'use strict';
 
 const cachePrefix = 'warloop-training-';
-const version = '6';
+const version = '7';
 const scope = self.registration.scope;
 const shell = [
   'index.html', 'manifest.webmanifest', 'icons/warloop-192.png', 'icons/warloop-512.png', 'src/style.css',
@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || (!page && !assets.has(url.href))) return;
   event.respondWith((async () => {
     try {
-      const response = await fetch(request);
+      const response = await fetch(request, page ? { cache: 'no-cache' } : undefined);
       if (response.ok || response.status < 500) return response;
     } catch {
       // The installed game can load from the saved files without a connection.

@@ -173,7 +173,8 @@
     setMeter('st', player.stamina, rules.maxStamina);
     get('kills').textContent = world.kills;
     const state = player.state;
-    const charging = state === 'charging';
+    const heldFor = player.chargeTime;
+    const charging = heldFor !== null;
     const attacking = player.attacking;
     const guarding = player.guarding || player.preparingGuard;
     const released = state === 'windup' || state === 'active';
@@ -193,7 +194,7 @@
       state === 'guard' ? (player.shield ? '盾防御' : '剣防御') :
       state === 'guardSetup' ? '構え' : '防御';
     const duration = player.weapon.chargeAt.at(-1);
-    const chargeTime = charging ? player.elapsed : released && player.chargeLevel ? player.releaseHold : 0;
+    const chargeTime = heldFor ?? (released && player.chargeLevel ? player.releaseHold : 0);
     attack.style.setProperty('--charge', `${layout.editing ? 0 : clamp(chargeTime / duration, 0, 1) * 360}deg`);
     attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
     game.classList.toggle('hurting', now < hurtUntil);

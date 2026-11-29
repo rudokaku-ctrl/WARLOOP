@@ -202,11 +202,19 @@
       }
     }
 
+    get chargeTime() {
+      if (this.state === 'charging' || (this.state === 'cancelToAttack' && this.releasedAfter === null)) {
+        return this.elapsed;
+      }
+      return null;
+    }
+
     get chargeLevel() {
-      if (this.state !== 'charging') return this.level ?? 0;
+      const time = this.chargeTime;
+      if (time === null) return this.level ?? 0;
       const { attackCost, chargeAt } = this.weapon;
       let level = 0;
-      while (level < chargeAt.length - 1 && this.elapsed >= chargeAt[level + 1] &&
+      while (level < chargeAt.length - 1 && time >= chargeAt[level + 1] &&
              this.stamina >= attackCost[level + 1]) level++;
       return level;
     }

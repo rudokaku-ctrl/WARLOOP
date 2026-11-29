@@ -13,21 +13,29 @@
       this.axes = [0, 0];
       this.enabled = false;
       surface.addEventListener('pointerdown', event => this.down(event));
-      surface.addEventListener('pointermove', event => this.move(event));
-      surface.addEventListener('pointerup', event => this.up(event));
-      surface.addEventListener('pointercancel', event => this.up(event, true));
-      surface.addEventListener('lostpointercapture', event => this.up(event, true));
+      // Follow tracked fingers even if the browser releases their pointer capture.
+      window.addEventListener('pointermove', event => this.move(event), true);
+      window.addEventListener('pointerup', event => this.up(event), true);
+      window.addEventListener('pointercancel', event => this.up(event, true), true);
       surface.addEventListener('contextmenu', event => event.preventDefault());
       surface.addEventListener('gesturestart', event => event.preventDefault(), { passive: false });
       const reset = () => {
         this.reset();
         this.layout.cancelDrag();
       };
-      for (const type of ['blur', 'pagehide', 'resize', 'orientationchange']) window.addEventListener(type, reset);
+      for (const type of ['blur', 'pagehide', 'orientationchange']) window.addEventListener(type, reset);
       for (const type of ['visibilitychange', 'freeze', 'fullscreenchange', 'webkitfullscreenchange']) {
         document.addEventListener(type, reset);
       }
-      window.visualViewport?.addEventListener('resize', reset);
+      // Mobile browser chrome can resize the viewport without ending a held touch.
+      const resize = () => {
+        for (const [pointerId, pointer] of this.pointers) {
+          if (pointer.role === 'stick') this.clearPointer(pointerId);
+        }
+        this.layout.cancelDrag();
+      };
+      window.addEventListener('resize', resize);
+      window.visualViewport?.addEventListener('resize', resize);
       screen.orientation?.addEventListener?.('change', reset);
       this.stick.style.setProperty('--dash-angle', `${controls.dash.enterAngle}deg`);
       this.stick.style.setProperty('--dash-start', `${100 * 2 * controls.stickTravel * controls.dash.enterDistance}%`);
@@ -107,10 +115,12 @@
     }
 
     reset() {
-      for (const pointerId of this.pointers.keys()) {
-        this.up({ pointerId }, true);
-        if (this.surface.hasPointerCapture(pointerId)) this.surface.releasePointerCapture(pointerId);
-      }
+      for (const pointerId of this.pointers.keys()) this.clearPointer(pointerId);
+    }
+
+    clearPointer(pointerId) {
+      this.up({ pointerId }, true);
+      if (this.surface.hasPointerCapture(pointerId)) this.surface.releasePointerCapture(pointerId);
     }
   }
 
