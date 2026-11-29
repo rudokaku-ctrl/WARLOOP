@@ -38,11 +38,13 @@
     { at: 0.75, hand: [0.78, 1.22, -0.40], blade: [0.86, -0.13, -0.48] },
     slash.at(-1),
   ];
-  const risingSlash = [
+  const thrust = [
     slash[0],
-    { at: 0.40, hand: [0.55, 0.98, -0.27], blade: [0.41, -0.77, -0.48] },
-    { at: 0.60, hand: [0.22, 1.29, -0.66], blade: [-0.08, 0.05, -0.99] },
-    { at: 0.75, hand: [-0.26, 1.64, -0.39], blade: [-0.27, 0.83, -0.47] },
+    { at: 0.23, hand: [0.37, 1.32, -0.20], blade: [0.06, 0.12, -1] },
+    { at: 0.40, hand: [0.27, 1.37, -0.12], blade: [0, 0, -1] },
+    { at: 0.63, hand: [0.27, 1.37, -0.77], blade: [0, 0, -1] },
+    { at: 0.75, hand: [0.27, 1.37, -0.77], blade: [0, 0, -1] },
+    { at: 0.88, hand: [0.36, 1.32, -0.37], blade: [0.07, 0.40, -1] },
     slash.at(-1),
   ];
   const overheadSlash = [
@@ -96,12 +98,13 @@
       attackCost: [14, 23, 35], chargeAt: [0, 0.32, 0.90],
       windup: 0.28, active: 0.22, recovery: 0.32, cancelToAttackTime: 0.19,
       bladeStart: 0.12, bladeLength: 1.12, bladeRadius: 0.105, terrainBladeRadius: 0.045,
-      motion: { left: slash, right: reverseSlash, up: risingSlash, down: overheadSlash },
+      motion: { left: slash, right: reverseSlash, up: thrust, down: overheadSlash },
       slashEffect: {
         color: [1, 1, 1], opacity: 0.42, rimOpacity: 0.68, fade: 0.12,
         // Along the strike capsule, from the near cap to the far cap.
         profile: [[0, 0], [0.30, 0.32], [0.77, 1], [1, 0]],
       },
+      thrustEffect: { color: [0.87, 0.95, 1], opacity: 0.58, fade: 0.12 },
       aimLimit: 0.60,
       shieldBlockCost: 12, swordBlockCost: 17,
       moveScale: 1, ability: null,

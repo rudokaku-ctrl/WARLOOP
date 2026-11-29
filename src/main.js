@@ -231,7 +231,7 @@
         `溜め ${charging || released ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
         `キャンセル ${player.cancelUsed ? '使用済' : '未使用'}`,
         `攻撃判定 ${state === 'active' ? '発生中' : world.recentAttack.length ? '直前の軌跡' : '—'}` +
-        (released ? ` 方向 ${{ left: '←', right: '→', up: '↑', down: '↓' }[player.attackDirection]}` : ''),
+        (released ? ` 方向 ${{ left: '←', right: '→', up: '↑ 突き', down: '↓' }[player.attackDirection]}` : ''),
         `よろけ ${stagger(player)}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
         `視点位置 (${coords(firstEye(world))})`,
         `防御成立 ${player.didBlock ? '済' : '—'}  |  接触・演出 ${contact}`,

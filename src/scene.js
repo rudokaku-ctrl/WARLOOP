@@ -384,14 +384,7 @@
     return lines;
   }
 
-  function appendSlash(vertices, trail, actor, clock) {
-    const effect = actor.weapon.slashEffect;
-    if (!effect || trail.samples.length < 2) return;
-    if (actor.state !== 'active' && actor.state !== 'recovery' && actor.state !== 'blockStagger') return;
-    const fade = actor.state === 'active' ? 1 : 1 - clamp((clock - trail.time) / effect.fade, 0, 1);
-    if (fade <= 0) return;
-
-    const { samples } = trail;
+  function appendSlash(vertices, samples, effect, fade) {
     const { profile, color, opacity, rimOpacity } = effect;
     // The sheet spans the sampled capsule including the rounded endpoints along the blade.
     const row = (index) => {
@@ -434,11 +427,67 @@
     }
   }
 
+  function appendThrust(vertices, samples, effect, fade) {
+    const tips = [samples[0]];
+    const distances = [0];
+    for (const sample of samples.slice(1)) {
+      const distance = V.length(V.sub(sample.b, tips.at(-1).b));
+      if (distance < 0.006) continue;
+      tips.push(sample);
+      distances.push(distances.at(-1) + distance);
+    }
+    const length = distances.at(-1);
+    if (length < 0.015) return;
+
+    const { color } = effect;
+    const opacity = effect.opacity * fade * fade;
+    const sides = 6;
+    let previous = null;
+    for (let i = 0; i < tips.length; i++) {
+      const { a, b, radius } = tips[i];
+      const axis = V.unit(V.sub(b, a));
+      const side = V.unit(V.cross(axis, Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+      const up = V.cross(side, axis);
+      const progress = distances[i] / length;
+      const width = radius * 0.88 * Math.sin(Math.PI * progress) ** 0.65;
+      const ring = Array.from({ length: sides }, (_, point) => {
+        const angle = point * Math.PI * 2 / sides;
+        return V.add(b, V.add(V.scale(side, width * Math.cos(angle)), V.scale(up, width * Math.sin(angle))));
+      });
+      if (previous) {
+        const add = (point, strength) => vertices.push(...point, ...color, opacity * strength);
+        const near = width / radius, far = previous.width / previous.radius;
+        for (let j = 0; j < sides; j++) {
+          const next = (j + 1) % sides;
+          add(previous.ring[j], far);
+          add(ring[j], near);
+          add(ring[next], near);
+          add(previous.ring[j], far);
+          add(ring[next], near);
+          add(previous.ring[next], far);
+        }
+      }
+      previous = { ring, width, radius };
+    }
+  }
+
+  function appendAttackTrail(vertices, actor, clock) {
+    const thrust = actor.attackDirection === 'up';
+    const effect = thrust ? actor.weapon.thrustEffect : actor.weapon.slashEffect;
+    const { samples, time } = actor.slash;
+    if (!effect || samples.length < 2) return;
+    if (actor.state !== 'active' && actor.state !== 'recovery' && actor.state !== 'blockStagger') return;
+    const fade = actor.state === 'active' ? 1 : 1 - clamp((clock - time) / effect.fade, 0, 1);
+    if (fade <= 0) return;
+    if (thrust) appendThrust(vertices, samples, effect, fade);
+    else appendSlash(vertices, samples, effect, fade);
+  }
+
   function slashMesh(vertices, world) {
     vertices.length = 0;
-    if (world.test) appendSlash(vertices, world.test.slash, world.test, world.clock);
-    for (const enemy of world.enemies) appendSlash(vertices, enemy.slash, enemy, world.clock);
-    appendSlash(vertices, world.playerSlash, world.player, world.clock);
+    if (world.test) appendAttackTrail(vertices, world.test, world.clock);
+    for (const enemy of world.enemies) appendAttackTrail(vertices, enemy, world.clock);
+    appendAttackTrail(vertices, world.player, world.clock);
   }
 
   function impactMesh(vertices, world, eye) {

@@ -6,7 +6,7 @@
     limit: 8,
     reaction: [0.16, 0.31], turnSpeed: 3.6, aimError: 0.10,
     approach: 0.69, attackRange: 1.44, guardRange: 1.95, cancelChance: 0.30,
-    guardChance: 0.64, chargeChance: 0.45, waitChance: 0.15,
+    guardChance: 0.64, chargeChance: 0.45, waitChance: 0.15, thrustChance: 0.20,
     briefHold: [0.04, 0.15], chargeHold: [0.38, 1.02], guardHold: [0.36, 0.91],
   };
   const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -43,7 +43,11 @@
       if (actor.state === 'dead' || target.state === 'dead') return [0, 0];
       this.hold -= dt;
       if (this.hold <= 0 || (this.intent === 'attack' && actor.chargeTime >= actor.weapon.chargeAt.at(-1))) {
-        if (this.intent === 'attack') actor.attackFlick(this.random() < 0.5 ? 'left' : 'right');
+        if (this.intent === 'attack') {
+          const roll = this.random();
+          const sweepChance = 1 - settings.thrustChance;
+          actor.attackFlick(roll >= sweepChance ? 'up' : roll < sweepChance / 2 ? 'left' : 'right');
+        }
         if (this.intent === 'guard') actor.guardUp();
         if (this.intent === 'attack' || this.intent === 'guard') this.intent = 'wait';
       }

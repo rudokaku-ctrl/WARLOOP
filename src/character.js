@@ -67,6 +67,8 @@
     const weightShift = Math.sin(recoil * Math.PI * 2) * unsteady;
     const death = actor.state === 'dead' ? smooth(clamp(actor.elapsed / 0.72, 0, 1)) : 0;
     const gear = pose(actor);
+    const reach = actor.attackDirection === 'up' && (actor.state === 'active' || actor.state === 'recovery')
+      ? Math.max(0, -gear.hand[2] - 0.37) : 0;
     const swing = actor.state === 'active' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.weapon.active, 0, 1)) : 0;
     const twist = actor.attackDirection === 'left' ? 1 : actor.attackDirection === 'right' ? -1 : 0;
     const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * twist * 0.14) *
@@ -79,7 +81,7 @@
       const [x, y, z] = rotate(V.sub(point, [0, 0.87, 0]), torsoTurn);
       const tip = (stagger * 0.27 + blocked * 0.18) * y;
       return V.add(hips, [x + dx * y * walking * 0.07 + retreat[0] * tip, y,
-        z + dz * y * lean + retreat[2] * tip]);
+        z + dz * y * lean + retreat[2] * tip - reach * y * 0.22]);
     };
     const foot = sign => {
       const cycle = (phase + (sign > 0 ? 0.5 : 0)) % 1;
