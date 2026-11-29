@@ -77,7 +77,7 @@
       hitRetreat: 0.56,
       blockRetreat: 0.43,
       reboundDistance: 0.28,
-      walkSpeed: 3.45, sprintSpeed: 5.6, combatSpeed: 0.35,
+      walkSpeed: 2.85, sprintSpeed: 4.65, combatSpeed: 0.35,
       gravity: 16, jumpSpeed: 5.25, jumpMinRise: 0.09, jumpMaxRise: 0.68,
       jumpProbe: 0.78, radius: 0.32, height: 1.88, fieldLimit: 41,
       dummyHp: 92, dummyStagger: 0.26, dummyRespawn: 3.5, itemHeal: 35, itemRespawn: 12,
@@ -96,7 +96,7 @@
       id: 'arming-sword', name: '片手剣', allowsShield: true,
       damage: 28, chargeDamage: [1, 1.48, 2.12],
       attackCost: [14, 23, 35], chargeAt: [0, 0.32, 0.90],
-      windup: 0.28, active: 0.22, recovery: 0.32, cancelToAttackTime: 0.19,
+      windup: 0.40, active: 0.30, recovery: 0.40, cancelToAttackTime: 0.19,
       bladeStart: 0.12, bladeLength: 1.12, bladeRadius: 0.105, terrainBladeRadius: 0.045,
       motion: { left: slash, right: reverseSlash, up: thrust, down: overheadSlash },
       slashEffect: {
@@ -108,7 +108,7 @@
       aimLimit: 0.60,
       shieldBlockCost: 12, swordBlockCost: 17,
       moveScale: 1, ability: null,
-      guardSetup: 0.17,
+      guardSetup: 0.26,
       guardVolumes: {
         shield: { center: [-0.13, 1.36, -0.63], half: [0.47, 0.55, 0.15] },
         sword: { center: [0.01, 1.49, -0.59], half: [0.51, 0.23, 0.13] },
