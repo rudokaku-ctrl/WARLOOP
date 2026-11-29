@@ -65,7 +65,8 @@
       if (target.closest('#tools, #lab, .overlay, #rotation, #layoutBar')) return;
       const bounds = this.surface.getBoundingClientRect();
       const attack = target.closest('#attack');
-      let role = attack ? 'attack' : target.closest('#guard') ? 'guard' :
+      const guard = target.closest('#guard');
+      let role = attack ? 'attack' : guard ? 'guard' :
         this.layout.containsMove(event.clientX, event.clientY) ? 'stick' :
           event.clientX - bounds.left >= bounds.width * 0.5 ? 'look' : null;
       if (!role) return;
@@ -76,11 +77,12 @@
       if (role !== 'look' && [...this.pointers.values()].some(pointer => pointer.role === role)) return;
       event.preventDefault();
       const pointer = { role, x: event.clientX, y: event.clientY };
-      if (role === 'attack') {
-        const { fraction, minDistance, maxDistance } = controls.flick;
+      if (role === 'attack' || role === 'guard') {
+        const { fraction, minDistance, maxDistance } = role === 'attack' ? controls.flick : controls.dodgeFlick;
         pointer.originX = pointer.x;
         pointer.originY = pointer.y;
-        pointer.threshold = clamp(attack.clientWidth * fraction, minDistance, maxDistance);
+        pointer.threshold = clamp((attack ?? guard).clientWidth * fraction, minDistance, maxDistance);
+        pointer.started = event.timeStamp;
       }
       this.pointers.set(event.pointerId, pointer);
       this.surface.setPointerCapture(event.pointerId);
@@ -114,6 +116,7 @@
       if (!pointer) return;
       if (pointer.role === 'stick') this.readStick(pointer, event.clientX, event.clientY);
       else if (pointer.role === 'attack') this.tryFlick(pointer, event);
+      else if (pointer.role === 'guard' && this.handlers.preparingGuard()) this.tryDodge(pointer, event);
       else if (pointer.role === 'look' || pointer.role === 'guard') {
         this.handlers.look(event.clientX - pointer.x, event.clientY - pointer.y);
       }
@@ -130,10 +133,18 @@
       if (this.handlers.flick(direction)) finishAction(pointer);
     }
 
+    tryDodge(pointer, event) {
+      if (event.timeStamp - pointer.started > controls.dodgeFlick.maxTime * 1000) return;
+      const x = event.clientX - pointer.originX;
+      const y = pointer.originY - event.clientY;
+      if (Math.hypot(x, y) >= pointer.threshold && this.handlers.dodge([x, y])) pointer.role = 'inactive';
+    }
+
     up(event, interrupted = false) {
       const pointer = this.pointers.get(event.pointerId);
       if (!pointer) return;
       if (pointer.role === 'attack' && !interrupted) this.tryFlick(pointer, event);
+      if (pointer.role === 'guard' && !interrupted && this.handlers.preparingGuard()) this.tryDodge(pointer, event);
       this.pointers.delete(event.pointerId);
       if (pointer.role === 'stick') {
         this.axes = [0, 0];

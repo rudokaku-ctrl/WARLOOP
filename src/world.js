@@ -26,6 +26,7 @@
     grounded: true, verticalSpeed: 0, jumpSource: null, jumpProbe: null, jumpPath: null,
     speed: 0, dashing: false, gait: 0, velocity: [0, 0], stride: 1.19,
     runBlend: 0, walkBlend: 0, landing: 0, airborne: 0, jumpAge: 0,
+    dustDistance: 0,
   });
 
   class Dummy {
@@ -75,6 +76,8 @@
       this.dummies = dummySpawns.map(position => new Dummy(position));
       this.items = [[-2.5, 0, 2.55], [7.4, 0, -6.5], [-7.5, 0, -8.5]].map(position => ({ position, cooldown: 0 }));
       this.impacts = [];
+      this.dodgeDust = [];
+      this.dodgeView = [0, 0, 0];
       this.test = null;
       this.kills = 0;
       this.clock = 0;
@@ -183,9 +186,9 @@
       return false;
     }
 
-    move(dt, axes, actor = this.player, retreat = null) {
+    move(dt, axes, actor = this.player, forced = null) {
       const motion = actor.motion;
-      if (actor.staggered || retreat) axes = [0, 0];
+      if (actor.staggered || actor.dodging || forced) axes = [0, 0];
       const magnitude = Math.min(1, Math.hypot(...axes));
       const direction = rotate(V.unit([axes[0], 0, -axes[1]]), actor.yaw);
       const dash = controls.dash;
@@ -200,22 +203,30 @@
       if (motion.grounded && motion.jumpSource &&
           !this.collision.nearObstacle(motion.jumpSource, start, rules.radius + rules.jumpProbe)) motion.jumpSource = null;
       const position = [start[0], y, start[1]];
-      const jump = !retreat && this.predictJump(position, direction, speed, actor);
-      if (retreat) {
+      const jump = !forced && this.predictJump(position, direction, speed, actor);
+      if (forced) {
         motion.jumpProbe = null;
         motion.jumpPath = null;
       }
       const move = this.stepMovement(position, jump ? rules.jumpSpeed : motion.verticalSpeed,
-        retreat ?? [direction[0] * speed * dt, direction[2] * speed * dt], dt);
+        forced ?? [direction[0] * speed * dt, direction[2] * speed * dt], dt);
       const dx = move.position[0] - start[0], dz = move.position[2] - start[1];
       const covered = Math.hypot(dx, dz);
       motion.speed = covered / dt;
       motion.velocity = [dx / dt, dz / dt];
       motion.runBlend += ((motion.dashing && motion.speed > 0.15 ? 1 : 0) - motion.runBlend) * Math.min(1, dt * 10);
-      const walk = retreat ? 0 : Math.min(1, motion.speed / 0.9);
+      const walk = forced ? 0 : Math.min(1, motion.speed / 0.9);
       motion.walkBlend += (walk - motion.walkBlend) * Math.min(1, dt * 13);
       motion.stride = 1.19 + motion.runBlend * 0.52;
-      if (!retreat && motion.grounded && move.grounded) motion.gait = (motion.gait + covered / motion.stride) % 1;
+      if (!forced && motion.grounded && move.grounded) motion.gait = (motion.gait + covered / motion.stride) % 1;
+      if (actor.dodging && motion.grounded && move.grounded && covered > 0) {
+        motion.dustDistance += covered;
+        if (motion.dustDistance >= feedback.dodge.dustSpacing) {
+          motion.dustDistance -= feedback.dodge.dustSpacing;
+          if (this.dodgeDust.length >= feedback.dodge.dustLimit) this.dodgeDust.shift();
+          this.dodgeDust.push({ position, direction: [dx / covered, 0, dz / covered], time: this.clock });
+        }
+      } else if (!actor.dodging) motion.dustDistance = 0;
       motion.jumpAge = move.grounded ? 0 : jump ? dt : motion.jumpAge + dt;
       motion.airborne += ((move.grounded ? 0 : 1) - motion.airborne) * Math.min(1, dt * 14);
       motion.landing = !motion.grounded && move.grounded ? 1 : Math.max(0, motion.landing - dt * 5);
@@ -225,10 +236,15 @@
     }
 
     tickFighter(actor, dt, axes) {
-      const retreat = actor.retreatStep(dt);
+      const forced = actor.retreatStep(dt) ?? actor.dodgeStep(dt);
       const windingUp = actor.state === 'windup';
       actor.tick(dt);
-      if (actor.hp) this.move(dt, axes, actor, retreat);
+      if (actor.hp) this.move(dt, axes, actor, forced);
+      if (actor === this.player && (actor.dodging || V.length(this.dodgeView))) {
+        const target = actor.dodging ? V.scale(actor.dodgeDirection, actor.dodgeWeight) : [0, 0, 0];
+        this.dodgeView = V.lerp(this.dodgeView, target, 1 - Math.exp(-feedback.dodge.response * dt));
+        if (!actor.dodging && V.length(this.dodgeView) < 0.001) this.dodgeView = target;
+      }
       if (actor.state === 'windup' || (windingUp && actor.state === 'active')) this.checkWindup(actor);
       else actor.windupBlade = null;
     }

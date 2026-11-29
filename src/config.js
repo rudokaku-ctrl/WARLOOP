@@ -66,6 +66,7 @@
       stickTravel: 0.36,
       stickDeadZone: 0.12,
       flick: { fraction: 0.24, minDistance: 19, maxDistance: 35, verticalBias: 1 },
+      dodgeFlick: { fraction: 0.27, minDistance: 20, maxDistance: 31, maxTime: 0.19 },
       dash: { enterDistance: 0.78, exitDistance: 0.66, enterAngle: 26, exitAngle: 34 },
     },
     rules: {
@@ -77,7 +78,8 @@
       hitRetreat: 0.56,
       blockRetreat: 0.43,
       reboundDistance: 0.28,
-      walkSpeed: 2.85, sprintSpeed: 4.65, combatSpeed: 0.35,
+      walkSpeed: 2.45, sprintSpeed: 4.15, combatSpeed: 0.35,
+      dodge: { distance: 1.05, travel: 0.24, recovery: 0.14 },
       gravity: 16, jumpSpeed: 5.25, jumpMinRise: 0.09, jumpMaxRise: 0.68,
       jumpProbe: 0.78, radius: 0.32, height: 1.88, fieldLimit: 41,
       dummyHp: 92, dummyStagger: 0.26, dummyRespawn: 3.5, itemHeal: 35, itemRespawn: 12,
@@ -86,6 +88,10 @@
     feedback: {
       eye: [0, 1.74, -0.075], eyeBob: 0.014,
       hurtFade: 0.29, shakeTime: 0.17, shakeStrength: 0.024,
+      dodge: {
+        response: 18, eyeShift: 0.075, eyeDip: 0.052, followDip: 0.023, pitch: 0.026, roll: 0.065,
+        dustSpacing: 0.23, dustTime: 0.24, dustReach: 0.24, dustOpacity: 0.34, dustLimit: 24,
+      },
       impactLimit: 12,
       hit: { time: 0.15, sparks: 5, reach: 0.26, color: [1, 0.96, 0.76] },
       block: { time: 0.21, sparks: 8, reach: 0.43, color: [1, 0.81, 0.45] },

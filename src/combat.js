@@ -65,6 +65,18 @@
       return { ...idlePose, ...clipPose(weapon, attackDirection, clamp(progress, 0, 1)), shield,
         aim: 1 - smooth(clamp((progress - 0.75) / 0.25, 0, 1)) };
     }
+    if (state === 'dodge') {
+      const [x, , z] = rotate(fighter.dodgeDirection, -fighter.yaw);
+      const weight = fighter.dodgeWeight;
+      const base = blendPose(fighter.transitionPose, idlePose, smooth(clamp(elapsed / 0.15, 0, 1)));
+      return {
+        ...base,
+        hand: V.add(base.hand, V.scale([x * 0.13 + 0.05, -0.21, z * 0.14 + 0.08], weight)),
+        blade: V.unit(V.lerp(base.blade, [0.53, 0.57, -0.51], weight * 0.7)),
+        shield: V.add(base.shield, V.scale([x * 0.12 - 0.03, -0.15, z * 0.14 + 0.09], weight)),
+        shieldTurn: base.shieldTurn + x * weight * 0.22,
+      };
+    }
     if (state === 'guard') return fighter.shield ? shieldGuardPose : swordGuardPose;
     if (blendStates.includes(state)) {
       const progress = clamp(elapsed / fighter.duration, 0, 1);
@@ -254,9 +266,10 @@
     }
 
     enter(state, duration = 0) {
-      const blend = blendStates.includes(state) || state === 'hitStagger' || state === 'dead';
+      const blend = blendStates.includes(state) || state === 'dodge' || state === 'hitStagger' || state === 'dead';
       this.transitionPose = blend ? pose(this) : null;
       if (state !== 'blockStagger') this.rebound = null;
+      if (state !== 'dodge') this.dodgeDirection = null;
       this.guardReleased = false;
       this.pendingFlick = null;
       this.state = state;
@@ -289,11 +302,35 @@
     get guarding() { return this.state === 'guard'; }
     get preparingGuard() { return this.state === 'guardSetup'; }
     get attacking() { return attackStates.includes(this.state) || this.state === 'cancelToAttack'; }
+    get dodging() { return this.state === 'dodge'; }
+    get dodgeWeight() {
+      if (!this.dodging) return 0;
+      const peak = rules.dodge.travel * 0.42;
+      return smooth(clamp(this.elapsed / peak, 0, 1)) *
+        (1 - smooth(clamp((this.elapsed - peak) / (this.duration - peak), 0, 1)));
+    }
     get staggered() { return this.state === 'hitStagger' || this.state === 'blockStagger'; }
     get staggerProgress() { return this.staggered ? clamp(this.elapsed / this.duration, 0, 1) : 0; }
     get slow() { return this.state !== 'idle'; }
     get guardVolume() {
       return hitBox(this, this.weapon.guardVolumes[this.shield ? 'shield' : 'sword'], equipmentFrame(this));
+    }
+
+    dodge([x, y], yaw = this.yaw) {
+      if (!this.motion?.grounded || (this.state !== 'idle' && !(this.preparingGuard && !this.cancelUsed))) return false;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || (!x && !y)) return false;
+      this.enter('dodge', rules.dodge.travel + rules.dodge.recovery);
+      this.dodgeDirection = rotate(V.unit([x, 0, -y]), yaw);
+      return true;
+    }
+
+    dodgeStep(dt) {
+      if (!this.dodging) return null;
+      const { distance, travel } = rules.dodge;
+      const start = smooth(clamp(this.elapsed / travel, 0, 1));
+      const end = smooth(clamp((this.elapsed + dt) / travel, 0, 1));
+      const step = distance * (end - start);
+      return [this.dodgeDirection[0] * step, this.dodgeDirection[2] * step];
     }
 
     retreatStep(dt) {
@@ -440,7 +477,7 @@
         const flick = this.pendingFlick;
         this.beginCharge(flick?.held ?? this.elapsed);
         if (flick) this.releaseCharge(flick.direction);
-      } else if ((this.staggered || this.state === 'guardRecovery' || this.state === 'attackAbort') &&
+      } else if ((this.dodging || this.staggered || this.state === 'guardRecovery' || this.state === 'attackAbort') &&
                  this.elapsed >= this.duration) {
         this.enter('idle');
       }

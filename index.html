@@ -10,19 +10,19 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/warloop-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/warloop-192.png">
-  <link rel="stylesheet" href="./src/style.css?v=13">
-  <script defer src="./src/config.js?v=18"></script>
-  <script defer src="./src/combat.js?v=15"></script>
-  <script defer src="./src/cpu.js?v=17"></script>
+  <link rel="stylesheet" href="./src/style.css?v=19">
+  <script defer src="./src/config.js?v=19"></script>
+  <script defer src="./src/combat.js?v=19"></script>
+  <script defer src="./src/cpu.js?v=19"></script>
   <script defer src="./src/terrain.js?v=16"></script>
-  <script defer src="./src/world.js?v=15"></script>
-  <script defer src="./src/renderer.js?v=9"></script>
-  <script defer src="./src/character.js?v=17"></script>
-  <script defer src="./src/scene.js?v=17"></script>
-  <script defer src="./src/input.js?v=14"></script>
+  <script defer src="./src/world.js?v=19"></script>
+  <script defer src="./src/renderer.js?v=19"></script>
+  <script defer src="./src/character.js?v=19"></script>
+  <script defer src="./src/scene.js?v=19"></script>
+  <script defer src="./src/input.js?v=19"></script>
   <script defer src="./src/layout.js"></script>
   <script defer src="./src/display.js"></script>
-  <script defer src="./src/main.js?v=17"></script>
+  <script defer src="./src/main.js?v=19"></script>
 </head>
 <body>
   <main id="game" aria-label="WARLOOP 訓練場">
@@ -59,9 +59,9 @@
       <div id="stick" aria-hidden="true" hidden>
         <div id="dashSector"></div><div id="thumb"></div>
       </div>
-      <button id="guard" class="action" data-control="guard" type="button" aria-label="防御">
+      <button id="guard" class="action" data-control="guard" type="button" aria-label="長押しで防御、フリックで回避">
         <span class="symbol shieldSymbol" aria-hidden="true"></span>
-        <span class="actionLabel">防御</span>
+        <span class="guardLabels"><span class="actionLabel">長押しで防御</span><span>フリックで回避</span></span>
       </button>
       <button id="attack" class="action" data-control="attack" type="button" aria-label="フリックで攻撃">
         <span class="ring" aria-hidden="true"></span>
@@ -88,7 +88,7 @@
       <div class="panel">
         <p class="eyebrow">野営地の訓練場</p>
         <h1>WARLOOP</h1>
-        <p>左下で移動。右をなぞって視点操作。<br>攻撃ボタンから上下左右にフリック。長押しで溜めます。</p>
+        <p>左下で移動。右をなぞって視点操作。<br>攻撃はフリック、長押しで溜め。防御ボタンは長押しで防御、フリックで回避。</p>
         <label class="kit"><input id="withShield" type="checkbox" checked> 盾を装備する</label>
         <button id="start" class="primary" type="button">訓練を始める</button>
       </div>

@@ -97,11 +97,13 @@
   const skyFragment = `
     precision mediump float;
     varying vec2 v_uv;
-    uniform float u_yaw, u_pitch, u_aspect;
+    uniform float u_yaw, u_pitch, u_aspect, u_roll;
     void main() {
-      float height = v_uv.y * 0.5 + u_pitch + 0.07;
+      float c = cos(u_roll), s = sin(u_roll);
+      vec2 uv = mat2(c, s, -s, c) * vec2(v_uv.x * u_aspect, v_uv.y);
+      float height = uv.y * 0.5 + u_pitch + 0.07;
       vec3 color = mix(vec3(0.79,0.82,0.73), vec3(0.32,0.49,0.58), smoothstep(-0.08,0.80,height));
-      float x = u_yaw + v_uv.x * 0.62 * u_aspect;
+      float x = u_yaw + uv.x * 0.62;
       float bands = sin(11.0 * height + sin(x * 3.0) * 1.3) + sin(21.0 * height + sin(x * 7.0)) * 0.4;
       float wisps = smoothstep(0.80,1.18,bands) * smoothstep(-0.03,0.35,height);
       color += wisps * vec3(0.09,0.085,0.055);
@@ -143,9 +145,10 @@
     return handle;
   }
 
-  function view(eye, direction) {
+  function view(eye, direction, roll) {
     const back = V.scale(direction, -1);
-    const right = V.unit(V.cross([0, 1, 0], back));
+    const level = V.unit(V.cross([0, 1, 0], back));
+    const right = roll ? V.add(V.scale(level, Math.cos(roll)), V.scale(V.cross(back, level), Math.sin(roll))) : level;
     const up = V.cross(back, right);
     return [right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0,
       -V.dot(right, eye), -V.dot(up, eye), -V.dot(back, eye), 1];
@@ -182,7 +185,7 @@
       this.uniforms = Object.fromEntries(['u_vp', 'u_eye', 'u_atmosphere'].map(name =>
         [name, gl.getUniformLocation(this.geometry, name)]));
       this.skyAttribute = gl.getAttribLocation(this.sky, 'a_screen');
-      this.skyUniforms = ['u_yaw', 'u_pitch', 'u_aspect'].map(name => gl.getUniformLocation(this.sky, name));
+      this.skyUniforms = ['u_yaw', 'u_pitch', 'u_aspect', 'u_roll'].map(name => gl.getUniformLocation(this.sky, name));
       this.skyBuffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.skyBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
@@ -201,7 +204,7 @@
       this.staticCount = mesh.data.length / 9;
     }
 
-    render(eye, yaw, pitch, mesh, lines, slashes) {
+    render(eye, yaw, pitch, mesh, lines, slashes, roll = 0) {
       const { canvas, gl } = this;
       const density = Math.min(window.devicePixelRatio || 1, 1.5, 1600 / Math.max(1, canvas.clientWidth));
       const width = Math.max(1, Math.round(canvas.clientWidth * density));
@@ -212,7 +215,7 @@
       }
       const aspect = width / height;
       const direction = rotate([0, Math.sin(pitch), -Math.cos(pitch)], yaw);
-      this.vp = multiply(projection(aspect), view(eye, direction));
+      this.vp = multiply(projection(aspect), view(eye, direction, roll));
       gl.viewport(0, 0, width, height);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
@@ -220,7 +223,8 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, this.skyBuffer);
       gl.enableVertexAttribArray(this.skyAttribute);
       gl.vertexAttribPointer(this.skyAttribute, 2, gl.FLOAT, false, 0, 0);
-      this.skyUniforms.forEach((location, index) => gl.uniform1f(location, [yaw, pitch, aspect][index]));
+      const sky = [yaw, pitch, aspect, roll];
+      this.skyUniforms.forEach((location, index) => gl.uniform1f(location, sky[index]));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.disableVertexAttribArray(this.skyAttribute);
       gl.enable(gl.DEPTH_TEST);

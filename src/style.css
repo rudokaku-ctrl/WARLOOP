@@ -272,7 +272,17 @@ button:active { filter: brightness(1.25); }
 .flickDirections i:nth-child(4) { top: 45%; left: 8%; transform: rotate(-90deg); }
 #guard {
   --base-diameter: clamp(58px, 17.5dvh, 90px);
+  gap: clamp(3px, 1.1dvh, 6px);
 }
+#guard .symbol { width: clamp(18px, 7dvh, 31px); }
+.guardLabels {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+  font-size: clamp(9px, 2.8dvh, 13px);
+  line-height: 1.1;
+}
+#guard .actionLabel { font-size: clamp(10px, 3.2dvh, 15px); }
 #guard[data-engaged="true"] { background: radial-gradient(circle at 50% 20%, #376363e8, #253d3cf7); }
 .actionLabel { font-size: clamp(13px, 4dvh, 19px); font-weight: 750; line-height: 1; }
 .symbol {

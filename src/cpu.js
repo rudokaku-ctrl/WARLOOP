@@ -6,7 +6,7 @@
     limit: 8,
     reaction: [0.16, 0.31], turnSpeed: 3.6, aimError: 0.10,
     approach: 0.69, attackRange: 1.44, guardRange: 1.95, cancelChance: 0.30,
-    guardChance: 0.64, chargeChance: 0.45, waitChance: 0.15, thrustChance: 0.20,
+    guardChance: 0.64, chargeChance: 0.45, waitChance: 0.15, thrustChance: 0.20, dodgeChance: 0.18,
     briefHold: [0.04, 0.15], chargeHold: [0.38, 1.02], guardHold: [0.36, 0.91],
   };
   const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -95,7 +95,11 @@
                  attacking && distance < s.guardRange && this.random() < s.cancelChance) {
         guard();
       } else if (actor.state === 'idle' && this.hold <= 0) {
-        if (attacking && distance < s.guardRange && this.random() < s.guardChance) guard();
+        const threatened = attacking && distance < s.guardRange;
+        if (threatened && this.random() < s.dodgeChance && actor.dodge([this.side, -0.35])) {
+          this.intent = 'wait';
+          this.side *= -1;
+        } else if (threatened && this.random() < s.guardChance) guard();
         else if (this.random() < s.waitChance || actor.stamina < actor.weapon.attackCost[0]) {
           this.intent = 'wait';
           this.hold = this.between(s.reaction);

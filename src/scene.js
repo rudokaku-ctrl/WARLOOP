@@ -527,9 +527,39 @@
     }
   }
 
+  function dodgeDustMesh(vertices, world) {
+    const { dustTime, dustReach, dustOpacity } = feedback.dodge;
+    const color = [0.76, 0.69, 0.53];
+    for (const { position, direction, time } of world.dodgeDust) {
+      const age = (world.clock - time) / dustTime;
+      if (age >= 1) continue;
+      const opacity = dustOpacity * (1 - age) ** 2;
+      const side = [-direction[2], 0, direction[0]];
+      for (let i = -1; i <= 1; i++) {
+        const center = V.add(position, V.add(V.scale(direction, -dustReach * (0.15 + age) * (1 - 0.2 * i)),
+          V.scale(side, i * (0.10 + 0.11 * age))));
+        const spread = V.scale(side, 0.05 + 0.065 * age);
+        const base = V.add(center, [0, 0.029 + age * 0.075, 0]);
+        const top = V.add(center, [0, 0.12 + age * 0.15, 0]);
+        const tail = V.sub(base, V.scale(direction, 0.10 + age * 0.06));
+        const left = V.sub(base, spread), right = V.add(base, spread);
+        vertices.push(...left, ...color, 0, ...base, ...color, opacity, ...top, ...color, 0,
+          ...base, ...color, opacity, ...right, ...color, 0, ...top, ...color, 0,
+          ...left, ...color, 0, ...tail, ...color, 0, ...base, ...color, opacity,
+          ...base, ...color, opacity, ...tail, ...color, 0, ...right, ...color, 0);
+      }
+    }
+  }
+
   function firstEye(world) {
     const bob = feedback.eyeBob * Math.sin(world.gait * 4 * Math.PI) * world.walkBlend;
-    return place(V.add(feedback.eye, [0, bob, 0]), world.player);
+    const eye = place(V.add(feedback.eye, [0, bob, 0]), world.player);
+    const amount = V.length(world.dodgeView);
+    if (amount < 0.001) return eye;
+    const [dx, , dz] = V.scale(world.dodgeView, feedback.dodge.eyeShift);
+    const height = eye[1] - feedback.dodge.eyeDip * amount;
+    const x = eye[0] + dx, z = eye[2] + dz;
+    return world.collision.clear([x, z], height - 0.06, 0.07, 0.12) ? [x, height, z] : [eye[0], height, eye[2]];
   }
 
   function cameraFor(world, first) {
@@ -537,9 +567,10 @@
     const dead = player.state === 'dead';
     const pitch = dead ? -0.26 : player.pitch - (first ? 0 : 0.12);
     if (first && !dead) {
-      return { eye: firstEye(world), pitch };
+      const [x, , z] = rotate(world.dodgeView, -player.yaw);
+      return { eye: firstEye(world), pitch: pitch + z * feedback.dodge.pitch, roll: x * feedback.dodge.roll };
     }
-    const pivot = place([0, 1.43, 0], player);
+    const pivot = place([0, 1.43 - feedback.dodge.followDip * V.length(world.dodgeView), 0], player);
     const offset = rotate([0.84, 0.32 - Math.sin(pitch) * 3.38, Math.cos(pitch) * 3.45], player.yaw);
     let distance = 1;
     const steps = Math.ceil(V.length(offset) / 0.12);
@@ -549,8 +580,8 @@
       distance = Math.max(0.12, (i - 1) / steps);
       break;
     }
-    return { eye: V.add(pivot, V.scale(offset, distance)), pitch };
+    return { eye: V.add(pivot, V.scale(offset, distance)), pitch, roll: 0 };
   }
 
-  Object.assign(Warloop, { fieldMesh, sceneMesh, slashMesh, impactMesh, firstEye, cameraFor });
+  Object.assign(Warloop, { fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor });
 })();

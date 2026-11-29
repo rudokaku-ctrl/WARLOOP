@@ -2,7 +2,7 @@
   'use strict';
 
   const { World, Renderer, Mesh, TouchControls, ControlLayout, setupDisplay,
-    fieldMesh, sceneMesh, slashMesh, impactMesh, firstEye, cameraFor, clamp, place, feedback, rules, V } = Warloop;
+    fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor, clamp, place, feedback, rules, V } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
   const field = get('field');
@@ -21,7 +21,7 @@
   const states = {
     idle: '通常', charging: '溜め', windup: '予備動作', active: '攻撃判定', recovery: '攻撃硬直',
     guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', cancelToAttack: '攻撃への切替',
-    attackAbort: '攻撃中断', hitStagger: '被弾よろけ', blockStagger: '弾かれよろけ', dead: '終了',
+    attackAbort: '攻撃中断', dodge: '回避', hitStagger: '被弾よろけ', blockStagger: '弾かれよろけ', dead: '終了',
   };
   const impactLabels = { fence: '柵', rock: '岩', boulder: '岩', step: '石段', wall: '壁',
     tower: '塔', wood: '木材', stone: '石材', block: '防御', hit: '命中' };
@@ -98,6 +98,8 @@
       if (down) return world.player.guardDown();
       world.player.guardUp(interrupted);
     },
+    preparingGuard() { return world.player.preparingGuard; },
+    dodge(direction) { return world.player.dodge(direction, world.player.yaw + yawDelta); },
     look(dx, dy) {
       const sensitivity = 2.7 / Math.max(280, field.clientHeight);
       yawDelta += dx * sensitivity;
@@ -192,7 +194,7 @@
     const maxLevel = player.weapon.chargeAt.length - 1;
     const chargedLabel = player.chargeLevel === maxLevel ? '最大溜め' : `溜め ${player.chargeLevel + 1}`;
     attack.dataset.engaged = String(!layout.editing && attacking);
-    guard.dataset.engaged = String(!layout.editing && guarding);
+    guard.dataset.engaged = String(!layout.editing && (guarding || player.dodging));
     let attackLabel = 'フリックで攻撃';
     if (!layout.editing) {
       if (charging || (released && player.chargeLevel > 0)) attackLabel = chargedLabel;
@@ -201,9 +203,9 @@
       else if (attacking) attackLabel = '攻撃中';
     }
     attack.querySelector('.actionLabel').textContent = attackLabel;
-    guard.querySelector('.actionLabel').textContent = layout.editing ? '防御' :
+    guard.querySelector('.actionLabel').textContent = layout.editing ? '長押しで防御' :
       state === 'guard' ? (player.shield ? '盾防御' : '剣防御') :
-      state === 'guardSetup' ? '構え' : '防御';
+      state === 'guardSetup' ? '構え' : player.dodging ? '回避中' : '長押しで防御';
     const duration = player.weapon.chargeAt.at(-1);
     const chargeTime = heldFor ?? (released && player.chargeLevel ? player.releaseHold : 0);
     attack.style.setProperty('--charge', `${layout.editing ? 0 : clamp(chargeTime / duration, 0, 1) * 360}deg`);
@@ -294,14 +296,15 @@
       get('end').hidden = world.player.elapsed < 0.72;
     }
     previous = now;
-    const { eye, pitch } = cameraFor(world, first);
+    const { eye, pitch, roll } = cameraFor(world, first);
     const shake = (now - hurtAt) / (feedback.shakeTime * 1000);
     const strength = feedback.shakeStrength * (1 - clamp(shake, 0, 1)) ** 2;
     const cameraEye = strength > 0 ? V.add(eye, V.scale([Math.sin(shake * 24), Math.sin(shake * 31) * 0.58, 0], strength)) : eye;
     const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);
     slashMesh(slashes, world);
     impactMesh(slashes, world, cameraEye);
-    renderer.render(cameraEye, world.player.yaw, pitch, dynamic, lines, slashes);
+    dodgeDustMesh(slashes, world);
+    renderer.render(cameraEye, world.player.yaw, pitch, dynamic, lines, slashes, roll);
     updateHud(now);
     requestAnimationFrame(frame);
   }
