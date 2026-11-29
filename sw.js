@@ -1,7 +1,7 @@
 'use strict';
 
 const cachePrefix = 'warloop-training-';
-const version = '13';
+const version = '14';
 const scope = self.registration.scope;
 const shell = [
   'index.html', 'manifest.webmanifest', 'icons/warloop-192.png', 'icons/warloop-512.png', 'src/style.css',

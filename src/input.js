@@ -3,6 +3,11 @@
 
   const { clamp, controls } = Warloop;
 
+  // Only guard touches can steer after their action ends.
+  function finishAction(pointer) {
+    pointer.role = pointer.role === 'attack' ? 'inactive' : 'look';
+  }
+
   class TouchControls {
     constructor(surface, stick, layout, handlers) {
       this.surface = surface;
@@ -65,7 +70,7 @@
           event.clientX - bounds.left >= bounds.width * 0.5 ? 'look' : null;
       if (!role) return;
       if (role !== 'look' && this.handlers.actionLocked?.()) {
-        if (role === 'stick') return;
+        if (role !== 'guard') return;
         role = 'look';
       }
       if (role !== 'look' && [...this.pointers.values()].some(pointer => pointer.role === role)) return;
@@ -82,13 +87,13 @@
       if (role === 'stick') this.mountStick(pointer, event.clientX, event.clientY);
       if (role === 'attack' || role === 'guard') {
         if (!this.handlers[role](true, false)) {
-          pointer.role = 'look';
+          finishAction(pointer);
           return;
         }
-        // A canceled action's finger can still steer, but its release cannot end the new action.
+        // The old finger's release must not end the new action.
         const replaced = role === 'attack' ? 'guard' : 'attack';
         for (const contact of this.pointers.values()) {
-          if (contact.role === replaced) contact.role = 'look';
+          if (contact.role === replaced) finishAction(contact);
         }
       }
     }
@@ -109,7 +114,9 @@
       if (!pointer) return;
       if (pointer.role === 'stick') this.readStick(pointer, event.clientX, event.clientY);
       else if (pointer.role === 'attack') this.tryFlick(pointer, event);
-      else this.handlers.look(event.clientX - pointer.x, event.clientY - pointer.y);
+      else if (pointer.role === 'look' || pointer.role === 'guard') {
+        this.handlers.look(event.clientX - pointer.x, event.clientY - pointer.y);
+      }
       pointer.x = event.clientX;
       pointer.y = event.clientY;
     }
@@ -120,7 +127,7 @@
       if (!(Math.hypot(dx, dy) >= pointer.threshold)) return;
       const direction = Math.abs(dy) * controls.flick.verticalBias > Math.abs(dx)
         ? (dy < 0 ? 'up' : 'down') : (dx < 0 ? 'left' : 'right');
-      if (this.handlers.flick(direction)) pointer.role = 'look';
+      if (this.handlers.flick(direction)) finishAction(pointer);
     }
 
     up(event, interrupted = false) {
@@ -143,7 +150,7 @@
     interruptActions() {
       for (const [pointerId, pointer] of this.pointers) {
         if (pointer.role === 'stick') this.clearPointer(pointerId);
-        if (pointer.role === 'attack' || pointer.role === 'guard') pointer.role = 'look';
+        if (pointer.role === 'attack' || pointer.role === 'guard') finishAction(pointer);
       }
     }
 
