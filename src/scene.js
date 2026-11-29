@@ -335,6 +335,62 @@
     return lines;
   }
 
+  function appendSlash(vertices, trail, actor, clock) {
+    const effect = actor.weapon.slashEffect;
+    if (!effect || trail.samples.length < 2) return;
+    if (actor.state !== 'active' && actor.state !== 'recovery') return;
+    const fade = actor.state === 'active' ? 1 : 1 - clamp((clock - trail.time) / effect.fade, 0, 1);
+    if (fade <= 0) return;
+
+    const { samples } = trail;
+    const { profile, color, opacity, rimOpacity } = effect;
+    // The sheet spans the sampled capsule including the rounded endpoints along the blade.
+    const row = (index) => {
+      const { a, b, radius } = samples[index];
+      const axis = V.unit(V.sub(b, a));
+      const near = V.sub(a, V.scale(axis, radius));
+      const far = V.add(b, V.scale(axis, radius));
+      const points = profile.map(([position]) => V.lerp(near, far, position));
+      const motion = V.sub(samples[Math.min(index + 1, samples.length - 1)].b, samples[Math.max(0, index - 1)].b);
+      const rim = V.scale(V.unit(V.cross(axis, motion)), radius);
+      return { points, rim: [V.sub(b, rim), b, V.add(b, rim)] };
+    };
+    const add = (point, alpha) => vertices.push(...point, ...color, alpha);
+    const strength = index => {
+      const head = index / (samples.length - 1);
+      const tail = clamp(head * 2.5, 0, 1);
+      return opacity * fade * fade * tail * tail * (3 - 2 * tail);
+    };
+    const bands = (previous, next, weights, from, to) => {
+      for (let j = 1; j < weights.length; j++) {
+        const inner = weights[j - 1], outer = weights[j];
+        add(previous[j - 1], from * inner);
+        add(next[j - 1], to * inner);
+        add(next[j], to * outer);
+        add(previous[j - 1], from * inner);
+        add(next[j], to * outer);
+        add(previous[j], from * outer);
+      }
+    };
+    const weights = profile.map(([, weight]) => weight);
+    const rimWeights = [0, rimOpacity, 0];
+    let previous = row(0);
+    for (let i = 1; i < samples.length; i++) {
+      const next = row(i);
+      const from = strength(i - 1), to = strength(i);
+      bands(previous.points, next.points, weights, from, to);
+      // At grazing angles, the tip's capsule radius still gives the arc a visible edge.
+      if (rimOpacity > 0) bands(previous.rim, next.rim, rimWeights, from, to);
+      previous = next;
+    }
+  }
+
+  function slashMesh(vertices, world) {
+    vertices.length = 0;
+    if (world.test) appendSlash(vertices, world.test.slash, world.test, world.clock);
+    appendSlash(vertices, world.playerSlash, world.player, world.clock);
+  }
+
   function cameraFor(world, first) {
     const player = world.player;
     const dead = player.state === 'dead';
@@ -355,5 +411,5 @@
     return { eye: V.add(pivot, V.scale(offset, distance)), pitch };
   }
 
-  Object.assign(Warloop, { fieldMesh, sceneMesh, cameraFor });
+  Object.assign(Warloop, { fieldMesh, sceneMesh, slashMesh, cameraFor });
 })();

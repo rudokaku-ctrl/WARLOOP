@@ -2,7 +2,7 @@
   'use strict';
 
   const { World, Renderer, Mesh, TouchControls, ControlLayout, setupDisplay,
-    fieldMesh, sceneMesh, cameraFor, clamp, place, rules } = Warloop;
+    fieldMesh, sceneMesh, slashMesh, cameraFor, clamp, place, rules } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
   const field = get('field');
@@ -15,6 +15,7 @@
   const floaters = get('floaters');
   const flashes = [];
   const dynamic = new Mesh();
+  const slashes = [];
   const portrait = matchMedia('(orientation: portrait)');
   setupDisplay();
   const states = {
@@ -266,7 +267,8 @@
     previous = now;
     const { eye, pitch } = cameraFor(world, first);
     const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);
-    renderer.render(eye, world.player.yaw, pitch, dynamic, lines);
+    slashMesh(slashes, world);
+    renderer.render(eye, world.player.yaw, pitch, dynamic, lines, slashes);
     updateHud(now);
     requestAnimationFrame(frame);
   }

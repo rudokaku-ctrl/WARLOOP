@@ -125,6 +125,21 @@
       color += vec3(0.21,0.18,0.11) * (1.0 - smoothstep(0.045,0.057,sundist)) * step(0.0,cos(x + 0.62));
       gl_FragColor = vec4(color,1.0);
     }`;
+  const slashVertex = `
+    attribute vec3 a_position;
+    attribute vec4 a_rgba;
+    uniform mat4 u_vp;
+    varying vec4 v_rgba;
+    void main() {
+      v_rgba = a_rgba;
+      gl_Position = u_vp * vec4(a_position, 1.0);
+    }`;
+  const slashFragment = `
+    precision mediump float;
+    varying vec4 v_rgba;
+    void main() {
+      gl_FragColor = v_rgba;
+    }`;
 
   function program(gl, vertex, fragment) {
     function compile(type, source) {
@@ -171,6 +186,12 @@
       this.gl = gl;
       this.geometry = program(gl, vertexSource, fragmentSource);
       this.sky = program(gl, skyVertex, skyFragment);
+      this.slashProgram = program(gl, slashVertex, slashFragment);
+      this.slashAttributes = ['a_position', 'a_rgba'].map(name => gl.getAttribLocation(this.slashProgram, name));
+      this.slashTransform = gl.getUniformLocation(this.slashProgram, 'u_vp');
+      this.slashBuffer = gl.createBuffer();
+      this.slashData = new Float32Array(8192);
+      this.slashSize = 0;
       this.attributes = ['a_position', 'a_normal', 'a_color'].map(name => gl.getAttribLocation(this.geometry, name));
       this.uniforms = Object.fromEntries(['u_vp', 'u_eye', 'u_atmosphere'].map(name =>
         [name, gl.getUniformLocation(this.geometry, name)]));
@@ -194,7 +215,7 @@
       this.staticCount = mesh.data.length / 9;
     }
 
-    render(eye, yaw, pitch, mesh, lines) {
+    render(eye, yaw, pitch, mesh, lines, slashes) {
       const { canvas, gl } = this;
       const density = Math.min(window.devicePixelRatio || 1, 1.5, 1600 / Math.max(1, canvas.clientWidth));
       const width = Math.max(1, Math.round(canvas.clientWidth * density));
@@ -232,6 +253,10 @@
       }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.dynamicData.subarray(0, mesh.data.length));
       gl.drawArrays(gl.TRIANGLES, 0, mesh.data.length / 9);
+      if (slashes.length) {
+        this.drawSlashes(slashes);
+        gl.useProgram(this.geometry);
+      }
       if (lines.length) {
         gl.disable(gl.DEPTH_TEST);
         this.bind(this.lines);
@@ -243,6 +268,34 @@
         gl.drawArrays(gl.LINES, 0, lines.length / 9);
       }
       for (const index of this.attributes) gl.disableVertexAttribArray(index);
+    }
+
+    drawSlashes(vertices) {
+      const gl = this.gl;
+      for (const index of this.attributes) gl.disableVertexAttribArray(index);
+      if (vertices.length > this.slashData.length) this.slashData = new Float32Array(vertices.length * 2);
+      this.slashData.set(vertices);
+      gl.useProgram(this.slashProgram);
+      gl.uniformMatrix4fv(this.slashTransform, false, this.vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.slashBuffer);
+      if (this.slashSize < this.slashData.byteLength) {
+        this.slashSize = this.slashData.byteLength;
+        gl.bufferData(gl.ARRAY_BUFFER, this.slashSize, gl.DYNAMIC_DRAW);
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.slashData.subarray(0, vertices.length));
+      const [position, color] = this.slashAttributes;
+      gl.enableVertexAttribArray(position);
+      gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(color);
+      gl.vertexAttribPointer(color, 4, gl.FLOAT, false, 28, 12);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.drawArrays(gl.TRIANGLES, 0, vertices.length / 7);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.disableVertexAttribArray(position);
+      gl.disableVertexAttribArray(color);
     }
 
     bind(buffer) {

@@ -68,6 +68,11 @@
       attackCost: [14, 23, 35], chargeAt: [0, 0.32, 0.90],
       windup: 0.28, active: 0.22, recovery: 0.32, cancelToAttackTime: 0.19,
       bladeStart: 0.12, bladeLength: 1.12, bladeRadius: 0.105, motion: [slash, reverseSlash],
+      slashEffect: {
+        color: [1, 1, 1], opacity: 0.42, rimOpacity: 0.68, fade: 0.12,
+        // Along the strike capsule, from the near cap to the far cap.
+        profile: [[0, 0], [0.30, 0.32], [0.77, 1], [1, 0]],
+      },
       aimLimit: 0.60,
       shieldBlockCost: 12, swordBlockCost: 17,
       moveScale: 1, ability: null,

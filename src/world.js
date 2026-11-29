@@ -69,6 +69,7 @@
           this.struck.clear();
           this.lastBlade = null;
           this.attackTrace = [];
+          this.playerSlash.samples.length = 0;
           events.sound('swing');
         },
         strike: () => this.playerStrike(),
@@ -80,6 +81,7 @@
       this.struck = new Set();
       this.lastBlade = null;
       this.attackTrace = [];
+      this.playerSlash = { samples: [], time: 0 };
       this.test = null;
       this.kills = 0;
       this.grounded = true;
@@ -179,6 +181,7 @@
       const player = this.player;
       const current = attackCapsule(player);
       const samples = sweep(this.lastBlade, current);
+      this.recordSlash(this.playerSlash, samples);
       const last = this.attackTrace.at(-1);
       if (!last || this.clock - last.time >= 0.045 || player.elapsed === player.weapon.active) {
         this.attackTrace = this.recentAttack;
@@ -202,6 +205,13 @@
       return this.attackTrace.filter(sample => this.clock - sample.time <= 0.55);
     }
 
+    recordSlash(trail, samples) {
+      // The first sample of each sweep is the last sample already recorded.
+      const start = trail.samples.length ? 1 : 0;
+      for (let i = start; i < samples.length; i++) trail.samples.push(samples[i]);
+      trail.time = this.clock;
+    }
+
     armTest() {
       if (this.test || this.player.state === 'dead') return;
       const player = this.player;
@@ -215,6 +225,7 @@
       this.test = {
         position, yaw: player.yaw + Math.PI, state: 'windup', weapon, side: 1,
         releaseHold: 0, elapsed: 0, timer: 0, hit: false, previous: null, shield: false,
+        slash: { samples: [], time: 0 },
       };
       this.events.notice('正面から試験攻撃');
       this.events.sound('armed');
@@ -223,10 +234,12 @@
     testStrike() {
       const test = this.test, player = this.player;
       const current = attackCapsule(test);
+      const samples = sweep(test.previous, current);
+      this.recordSlash(test.slash, samples);
       if (!test.hit) {
         const guard = player.guarding ? player.guardVolume : null;
         const target = hitBox(player, body);
-        test.hit = sweep(test.previous, current).some(sample => {
+        test.hit = samples.some(sample => {
           if (guard && touches(sample, guard)) {
             player.block();
             return true;
