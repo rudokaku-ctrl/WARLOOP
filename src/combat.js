@@ -79,6 +79,11 @@
     return ready;
   }
 
+  function visualChargeTime({ chargeStart }, elapsed) {
+    // Keep the ready pose reached during the wheel grace period while actual charging catches up.
+    return chargeStart === null ? elapsed : Math.max(chargeStart, elapsed - chargeStart);
+  }
+
   function blendChargeChange({ chargeChange }, target) {
     return chargeChange ? blendPose(chargeChange.from, target, smooth(chargeChange.elapsed / chargeBlendTime)) : target;
   }
@@ -91,7 +96,7 @@
       const start = chargeProgress(held);
       const ready = attackPose(weapon, 'left', start);
       if (state === 'charging') {
-        return visual ? blendChargeChange(fighter, chargePose(fighter, held)) : ready;
+        return visual ? blendChargeChange(fighter, chargePose(fighter, visualChargeTime(fighter, held))) : ready;
       }
       const phase = clamp(elapsed / weapon.windup, 0, 1);
       const selected = attackPose(weapon, attackDirection, mix(start, 0.40, phase));
@@ -127,7 +132,8 @@
       if (state === 'guardSetup') target = fighter.shield ? shieldGuardPose : swordGuardPose;
       if (state === 'cancelToAttack') {
         const held = fighter.pendingFlick?.held ?? Math.min(elapsed, fighter.duration);
-        target = visual ? chargePose(fighter, held) : attackPose(weapon, 'left', chargeProgress(held));
+        target = visual ? chargePose(fighter, fighter.pendingFlick?.visualHeld ?? visualChargeTime(fighter, held))
+          : attackPose(weapon, 'left', chargeProgress(held));
       }
       let current = blendPose(transition, target, smooth(progress));
       if (state === 'cancelToAttack') {
@@ -318,6 +324,7 @@
       this.guardReleased = false;
       this.pendingFlick = null;
       if (state !== 'charging' && state !== 'cancelToAttack') {
+        this.chargeStart = 0;
         this.chargeDirection = 'left';
         this.chargeChange = null;
       }
@@ -333,7 +340,9 @@
 
     get chargeTime() {
       if (this.state === 'charging' || (this.state === 'cancelToAttack' && !this.pendingFlick)) {
-        return this.elapsed;
+        if (this.chargeStart === null) return 0;
+        const max = this.weapon.chargeAt.at(-1);
+        return this.elapsed >= max + this.chargeStart ? max : this.elapsed - this.chargeStart;
       }
       return null;
     }
@@ -409,19 +418,23 @@
       this.elapsed = held;
     }
 
-    attackDown(direction = 'left') {
+    attackDown(direction = 'left', awaitCharge = false) {
       if (!Object.hasOwn(this.weapon.motion, direction)) return false;
       if (this.state === 'idle' && this.canAfford(this.weapon.attackCost[0])) {
-        this.chargeDirection = direction;
         this.beginCharge();
-        return true;
       } else if (this.guarding || this.preparingGuard ||
                  (this.state === 'guardRecovery' && this.guardReleased && this.elapsed < rules.guardRecovery)) {
         if (!this.cancelInto('cancelToAttack', this.weapon.cancelToAttackTime, this.weapon.attackCost[0])) return false;
-        this.chargeDirection = direction;
-        return true;
-      }
-      return false;
+      } else return false;
+      this.chargeDirection = direction;
+      this.chargeStart = awaitCharge ? null : 0;
+      return true;
+    }
+
+    confirmCharge() {
+      if (this.chargeTime === null || this.chargeStart !== null) return false;
+      this.chargeStart = this.elapsed;
+      return true;
     }
 
     selectCharge(direction) {
@@ -445,7 +458,7 @@
           !this.canAfford(this.weapon.attackCost[0])) return false;
       if (this.state === 'cancelToAttack') {
         this.selectCharge(direction);
-        this.pendingFlick = { direction, held };
+        this.pendingFlick = { direction, held, visualHeld: visualChargeTime(this, this.elapsed) };
       } else {
         this.releaseCharge(direction);
       }
@@ -455,7 +468,7 @@
     releaseCharge(direction) {
       this.attackDirection = direction;
       this.level = this.chargeLevel;
-      this.releaseHold = this.elapsed;
+      this.releaseHold = this.chargeTime;
       this.enter('windup');
     }
 
@@ -516,7 +529,7 @@
         if (this.chargeChange.elapsed >= chargeBlendTime) this.chargeChange = null;
       }
       if (this.state === 'charging') {
-        this.elapsed = Math.min(this.elapsed, this.weapon.chargeAt.at(-1));
+        this.elapsed = Math.min(this.elapsed, this.weapon.chargeAt.at(-1) + (this.chargeStart ?? 0));
       } else if (this.state === 'windup' && this.elapsed >= this.weapon.windup) {
         const cost = this.weapon.attackCost[this.level];
         if (!this.canAfford(cost)) {
@@ -543,8 +556,13 @@
         }
       } else if (this.state === 'cancelToAttack' && this.elapsed >= this.duration) {
         const flick = this.pendingFlick;
+        const visual = flick && this.chargeStart !== 0 ? pose(this, true) : null;
         this.beginCharge(flick?.held ?? this.elapsed);
-        if (flick) this.releaseCharge(flick.direction);
+        if (flick) {
+          this.chargeStart = 0;
+          this.releaseCharge(flick.direction);
+          if (visual) this.visualTransition = visual;
+        }
       } else if ((this.dodging || this.staggered || this.state === 'guardRecovery' || this.state === 'attackAbort') &&
                  this.elapsed >= this.duration) {
         this.enter('idle');

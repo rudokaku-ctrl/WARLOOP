@@ -4,6 +4,7 @@
   const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
   const shiftKeys = new Set(['ShiftLeft', 'ShiftRight']);
   const wheelQuietTime = 180;
+  const wheelChargeGrace = 140;
 
   class DesktopControls {
     constructor(surface, handlers) {
@@ -76,7 +77,7 @@
     }
 
     reset() {
-      if (this.heldAttack) this.handlers.attack(false);
+      if (this.heldAttack || this.pendingWheel) this.handlers.attack(false);
       if (this.guardHeld) this.handlers.guard(false, true);
       this.interruptActions();
       this.keys.clear();
@@ -85,8 +86,21 @@
     }
 
     interruptActions() {
+      this.clearWheel();
       this.heldAttack = null;
       this.guardHeld = false;
+    }
+
+    clearWheel() {
+      const pending = this.pendingWheel;
+      if (pending) window.clearTimeout(pending.timer);
+      this.pendingWheel = null;
+      return pending;
+    }
+
+    finishWheel() {
+      const pending = this.clearWheel();
+      if (pending && this.active && !this.handlers.flick(pending.direction)) this.handlers.attack(false);
     }
 
     keyDown(event) {
@@ -118,11 +132,21 @@
     mouseDown(event) {
       if (!this.active || (event.button !== 0 && event.button !== 2)) return;
       event.preventDefault();
+      if (event.button === 0 && this.pendingWheel) {
+        if (performance.now() >= this.pendingWheel.deadline) {
+          this.finishWheel();
+        } else {
+          const { direction } = this.clearWheel();
+          if (this.handlers.confirmCharge()) this.heldAttack = direction;
+        }
+        return;
+      }
       if (event.button === 0 && !this.heldAttack && this.handlers.attack(true, this.nextSweep)) {
         this.heldAttack = this.nextSweep;
         this.guardHeld = false;
       }
       if (event.button === 2 && !this.guardHeld && this.handlers.guard(true)) {
+        this.clearWheel();
         this.guardHeld = true;
         this.heldAttack = null;
       }
@@ -152,9 +176,11 @@
         if (direction !== this.heldAttack && this.handlers.selectCharge(direction)) this.heldAttack = direction;
         return;
       }
-      if (!fresh || !this.handlers.attack(true, direction)) return;
+      if (this.pendingWheel || !fresh || !this.handlers.attack(true, direction, true)) return;
       this.guardHeld = false;
-      if (!this.handlers.flick(direction)) this.handlers.attack(false);
+      const deadline = performance.now() + wheelChargeGrace;
+      const timer = window.setTimeout(() => this.finishWheel(), wheelChargeGrace);
+      this.pendingWheel = { direction, deadline, timer };
     }
   }
 
