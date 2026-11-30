@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  function setupDisplay() {
+  function setupDisplay(touchMode) {
     const installed = () => navigator.standalone ||
       matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
     const fullscreen = () => document.fullscreenElement || document.webkitFullscreenElement;
@@ -25,15 +25,19 @@
       } catch {
         // The browser may require a fresh tap or may not support page fullscreen.
       } finally {
-        await lockLandscape();
+        if (touchMode()) await lockLandscape();
         requesting = false;
       }
     };
-    if (installed()) lockLandscape();
-    else if (navigator.userActivation?.isActive) enter();
+    if (installed() && touchMode()) lockLandscape();
+    let triedTouch = false;
     document.addEventListener('click', event => {
-      if (!event.target.closest('#fullscreen, #rotateScreen')) enter();
-    }, { capture: true, once: true });
+      if (triedTouch || event.target.closest('#startPC')) return;
+      if (touchMode() || event.target.closest('#start')) {
+        triedTouch = true;
+        if (!event.target.closest('#fullscreen, #rotateScreen')) enter();
+      }
+    }, { capture: true });
     document.getElementById('fullscreen').addEventListener('click', enter);
     document.getElementById('rotateScreen').addEventListener('click', enter);
 

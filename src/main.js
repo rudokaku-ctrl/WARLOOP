@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { World, Renderer, Mesh, TouchControls, ControlLayout, setupDisplay,
+  const { World, Renderer, Mesh, TouchControls, DesktopControls, ControlLayout, setupDisplay,
     fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor, clamp, place, feedback, rules, V } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
@@ -10,6 +10,14 @@
   const guard = get('guard');
   const stick = get('stick');
   const settingsMenu = get('settingsMenu');
+  const resumePC = get('resumePC');
+  const pcResumePanel = get('pcResumePanel');
+  const pcShortcuts = get('pcShortcuts');
+  const sensitivity = get('mouseSensitivity');
+  const sensitivityValue = get('mouseSensitivityValue');
+  const chargeGauge = get('pcCharge');
+  const chargeFill = get('pcChargeFill');
+  const chargeLabel = get('pcChargeLevel');
   const notice = get('notice');
   const stats = get('stats');
   const floaters = get('floaters');
@@ -17,7 +25,9 @@
   const dynamic = new Mesh();
   const slashes = [];
   const portrait = matchMedia('(orientation: portrait)');
-  setupDisplay();
+  const coarsePointer = matchMedia('(pointer: coarse)');
+  let mode = null;
+  setupDisplay(() => mode ? mode === 'touch' : coarsePointer.matches);
   const states = {
     idle: '通常', charging: '溜め', windup: '予備動作', active: '攻撃判定', recovery: '攻撃硬直',
     guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', cancelToAttack: '攻撃への切替',
@@ -81,14 +91,15 @@
   } catch (error) {
     console.error(error);
     get('start').disabled = true;
-    get('start').textContent = 'WebGLを起動できません';
+    get('startPC').disabled = true;
+    get('startHelp').textContent = 'WebGLを起動できません';
     return;
   }
 
   const layout = new ControlLayout(get('controlArea'), { attack, guard, move: get('moveZone') },
     get('layoutBar'));
   let yawDelta = 0, pitchDelta = 0;
-  const input = new TouchControls(game, stick, layout, {
+  const actions = {
     attack(down) {
       if (down) return world.player.attackDown();
       world.player.attackUp();
@@ -100,24 +111,77 @@
     },
     guardState() { return world.player.state; },
     dodge(direction) { return world.player.dodge(direction, world.player.yaw + yawDelta); },
-    look(dx, dy) {
-      const sensitivity = 2.7 / Math.max(280, field.clientHeight);
-      yawDelta += dx * sensitivity;
-      pitchDelta -= dy * sensitivity;
-    },
+  };
+  function look(dx, dy, scale) {
+    yawDelta += dx * scale;
+    pitchDelta -= dy * scale;
+  }
+  const touch = new TouchControls(game, stick, layout, {
+    ...actions,
+    look: (dx, dy) => look(dx, dy, 2.7 / Math.max(280, field.clientHeight)),
     stopMoving() { world.dashing = false; },
     actionLocked() { return world.player.staggered; },
   });
+  const desktop = new DesktopControls(field, {
+    ...actions,
+    look: (dx, dy) => look(dx, dy, 0.0028 * Number(sensitivity.value) / 100),
+    clearLook() { yawDelta = pitchDelta = 0; world.dashing = false; },
+    camera: toggleCamera,
+    escape() {
+      if (mode !== 'pc' || !running) return false;
+      openSettings();
+      return true;
+    },
+    lock(locked, lost) {
+      if (locked) resumePC.textContent = 'クリックして再開';
+      if (lost) openSettings();
+      else updateResume();
+    },
+    lockError() {
+      resumePC.textContent = 'クリックしてカーソルを固定';
+      updateResume();
+    },
+  });
+
+  const mouseSettingsKey = 'warloop-mouse-sensitivity';
+  try {
+    const saved = localStorage.getItem(mouseSettingsKey);
+    if (saved !== null) sensitivity.value = saved;
+  } catch {}
+  function updateSensitivity() {
+    sensitivityValue.value = `${sensitivity.value}%`;
+  }
+  updateSensitivity();
+  sensitivity.addEventListener('input', updateSensitivity);
+  sensitivity.addEventListener('change', () => {
+    try { localStorage.setItem(mouseSettingsKey, sensitivity.value); } catch {}
+  });
+
+  function updateResume() {
+    pcResumePanel.hidden = !desktop.enabled || desktop.active;
+    pcShortcuts.hidden = !desktop.active;
+  }
 
   function syncInput() {
     game.classList.toggle('editing-layout', layout.editing);
-    const playable = running && settingsMenu.hidden && !layout.editing && !portrait.matches && !document.hidden;
-    if (!playable && input.enabled) input.reset();
-    input.enabled = playable;
+    const playable = running && settingsMenu.hidden && !layout.editing && !document.hidden;
+    const touchEnabled = mode === 'touch' && playable && !portrait.matches;
+    if (!touchEnabled && touch.enabled) touch.reset();
+    touch.enabled = touchEnabled;
+    const desktopEnabled = mode === 'pc' && playable;
+    if (!desktopEnabled && desktop.enabled) {
+      desktop.enabled = false;
+      desktop.release();
+    }
+    desktop.enabled = desktopEnabled;
+    chargeGauge.hidden = mode !== 'pc' || !running;
+    updateResume();
   }
 
   function restart(shield) {
-    input.reset();
+    touch.reset();
+    desktop.reset();
+    desktop.nextSweep = 'left';
     yawDelta = pitchDelta = 0;
     world = new World(shield, events);
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -136,25 +200,44 @@
     get('equipment').textContent = world.player.shield ? '盾を外して再開' : '盾を装備して再開';
   }
 
-  get('start').addEventListener('click', () => restart(get('withShield').checked));
-  get('restart').addEventListener('click', () => restart(world.player.shield));
-  get('camera').addEventListener('click', event => {
-    first = !first;
-    event.currentTarget.textContent = first ? '一人称' : '三人称';
+  function start(controlMode) {
+    mode = controlMode;
+    game.dataset.mode = mode;
+    if (mode === 'touch') layout.render();
+    restart(get('withShield').checked);
+    if (mode === 'pc') desktop.capture();
+  }
+
+  get('start').addEventListener('click', () => start('touch'));
+  get('startPC').addEventListener('click', () => start('pc'));
+  get('restart').addEventListener('click', () => {
+    restart(world.player.shield);
+    if (mode === 'pc') desktop.capture();
   });
+  function toggleCamera() {
+    first = !first;
+    get('camera').textContent = first ? '一人称' : '三人称';
+  }
+  get('camera').addEventListener('click', toggleCamera);
+  resumePC.addEventListener('click', () => desktop.capture());
   get('debug').addEventListener('click', event => {
     debug = !debug;
     event.currentTarget.setAttribute('aria-expanded', String(debug));
     get('lab').hidden = !debug;
+    if (debug && mode === 'pc') {
+      desktop.release();
+      updateResume();
+    }
   });
   get('test').addEventListener('click', () => world.armTest());
   get('spawnEnemy').addEventListener('click', () => world.spawnEnemy());
   get('clearEnemies').addEventListener('click', () => world.clearEnemies());
   get('equipment').addEventListener('click', () => restart(!world.player.shield));
-  get('settings').addEventListener('click', () => {
+  function openSettings() {
     settingsMenu.hidden = false;
     syncInput();
-  });
+  }
+  get('settings').addEventListener('click', openSettings);
   get('closeSettings').addEventListener('click', () => {
     settingsMenu.hidden = true;
     syncInput();
@@ -208,8 +291,14 @@
       state === 'guardSetup' ? '構え' : player.dodging ? '回避中' : '長押しで防御';
     const duration = player.weapon.chargeAt.at(-1);
     const chargeTime = heldFor ?? (released && player.chargeLevel ? player.releaseHold : 0);
-    attack.style.setProperty('--charge', `${layout.editing ? 0 : clamp(chargeTime / duration, 0, 1) * 360}deg`);
+    const chargeProgress = clamp(chargeTime / duration, 0, 1);
+    attack.style.setProperty('--charge', `${layout.editing ? 0 : chargeProgress * 360}deg`);
     attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
+    if (mode === 'pc') {
+      chargeGauge.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 100}%`);
+      chargeFill.value = chargeProgress;
+      chargeLabel.textContent = charging || (released && player.chargeLevel > 0) ? chargedLabel : '溜め';
+    }
     const red = 1 - clamp((now - hurtAt) / (feedback.hurtFade * 1000), 0, 1);
     game.style.setProperty('--hurt', String(red ** 1.5));
     stick.classList.toggle('dashing', world.dashing);
@@ -267,7 +356,9 @@
   const step = 1 / 120;
   let previous = performance.now(), accumulator = 0;
   function frame(now) {
-    if (input.enabled) {
+    const active = touch.enabled || desktop.active;
+    const input = mode === 'pc' ? desktop : touch;
+    if (active) {
       accumulator += Math.min((now - previous) / 1000, 0.083);
       if (accumulator >= step) {
         const player = world.player;
@@ -282,8 +373,7 @@
       }
       if (world.player.state === 'dead') {
         running = false;
-        input.enabled = false;
-        input.reset();
+        syncInput();
       }
     } else {
       accumulator = 0;
@@ -291,7 +381,7 @@
     }
     if (world.player.state === 'dead') {
       const dt = Math.min(0.083, (now - previous) / 1000);
-      if (!input.enabled) world.clock += dt;
+      if (!active) world.clock += dt;
       world.advanceDefeat(world.player, dt);
       get('end').hidden = world.player.elapsed < 0.72;
     }

@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/warloop-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/warloop-192.png">
-  <link rel="stylesheet" href="./src/style.css?v=19">
+  <link rel="stylesheet" href="./src/style.css?v=21">
   <script defer src="./src/config.js?v=20"></script>
   <script defer src="./src/combat.js?v=20"></script>
   <script defer src="./src/cpu.js?v=19"></script>
@@ -20,9 +20,10 @@
   <script defer src="./src/character.js?v=19"></script>
   <script defer src="./src/scene.js?v=19"></script>
   <script defer src="./src/input.js?v=20"></script>
+  <script defer src="./src/desktop.js?v=21"></script>
   <script defer src="./src/layout.js"></script>
-  <script defer src="./src/display.js"></script>
-  <script defer src="./src/main.js?v=20"></script>
+  <script defer src="./src/display.js?v=21"></script>
+  <script defer src="./src/main.js?v=21"></script>
 </head>
 <body>
   <main id="game" aria-label="WARLOOP 訓練場">
@@ -35,9 +36,9 @@
     </section>
     <div id="score"><span>撃破数</span><output id="kills">0</output></div>
     <nav id="tools" aria-label="設定">
-      <button id="camera" type="button" aria-label="視点切替">三人称</button>
+      <button id="camera" type="button" aria-label="視点切替" aria-keyshortcuts="V">三人称</button>
       <button id="debug" type="button" aria-expanded="false">検証</button>
-      <button id="settings" type="button" aria-label="設定">設定</button>
+      <button id="settings" type="button" aria-label="設定" aria-keyshortcuts="Escape">設定</button>
     </nav>
     <section id="lab" hidden aria-label="機能検証">
       <div class="labActions">
@@ -51,6 +52,20 @@
       <div class="legend"><span>攻撃</span><span>防御</span><span>被弾</span><span>移動</span><span>障害物</span><span>ジャンプ</span></div>
     </section>
     <div id="crosshair" aria-hidden="true"></div>
+    <div id="pcCharge" hidden>
+      <span id="pcChargeLevel">溜め</span>
+      <div class="chargeTrack"><progress id="pcChargeFill" aria-label="攻撃の溜め" max="1" value="0"></progress></div>
+    </div>
+    <div id="pcResumePanel" hidden>
+      <button id="resumePC" class="primary" type="button">クリックして再開</button>
+      <small>カーソルを使って右上の設定・検証を操作できます</small>
+    </div>
+    <div id="pcShortcuts" aria-label="PC操作" hidden>
+      <span><kbd>WASD</kbd> 移動</span>
+      <span><kbd>Shift</kbd> 回避</span>
+      <span><kbd>V</kbd> 視点</span>
+      <span><kbd>Esc</kbd> 設定</span>
+    </div>
     <div id="feedback">
       <output id="notice" aria-live="polite"></output>
     </div>
@@ -74,6 +89,10 @@
       <div class="panel settingsPanel">
         <h2 id="settingsTitle">設定</h2>
         <button id="editControls" class="primary" type="button">操作配置変更</button>
+        <label id="mouseSettings" for="mouseSensitivity">
+          マウス感度 <output id="mouseSensitivityValue" for="mouseSensitivity"></output>
+          <input id="mouseSensitivity" type="range" min="35" max="250" step="5" value="100">
+        </label>
         <button id="fullscreen" type="button">全画面表示</button>
         <button id="closeSettings" type="button">閉じる</button>
       </div>
@@ -88,9 +107,12 @@
       <div class="panel">
         <p class="eyebrow">野営地の訓練場</p>
         <h1>WARLOOP</h1>
-        <p>左下で移動。右をなぞって視点操作。<br>攻撃はフリック、長押しで溜め。防御ボタンは長押しで防御、フリックで回避。</p>
+        <p id="startHelp">スマホはスティックで移動、フリックで攻撃・回避。<br>PCはWASDで移動、マウスで視点・攻撃、Shiftで回避。</p>
         <label class="kit"><input id="withShield" type="checkbox" checked> 盾を装備する</label>
-        <button id="start" class="primary" type="button">訓練を始める</button>
+        <div class="startModes" role="group" aria-label="訓練を始める操作モード">
+          <button id="start" class="primary" type="button">スマホ</button>
+          <button id="startPC" class="primary" type="button">PC</button>
+        </div>
       </div>
     </section>
     <section id="end" class="overlay" hidden>
