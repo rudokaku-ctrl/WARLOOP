@@ -126,7 +126,12 @@
     },
     confirmCharge() { return world.player.confirmCharge(); },
     selectCharge(direction) { return world.player.selectCharge(direction); },
-    look: (dx, dy) => look(dx, dy, 0.0028 * Number(sensitivity.value) / 100),
+    look(dx, dy) {
+      look(dx, dy, 0.0028 * Number(sensitivity.value) / 100);
+      const limit = 0.55 / Math.max(0.55, Math.hypot(yawDelta, pitchDelta));
+      yawDelta *= limit;
+      pitchDelta *= limit;
+    },
     clearLook() { yawDelta = pitchDelta = 0; world.dashing = false; },
     camera: toggleCamera,
     escape() {
@@ -355,12 +360,17 @@
     const active = touch.enabled || desktop.active;
     const input = mode === 'pc' ? desktop : touch;
     if (active) {
-      accumulator += Math.min((now - previous) / 1000, 0.083);
+      const elapsed = (now - previous) / 1000;
+      accumulator += Math.min(elapsed, 0.083);
       if (accumulator >= step) {
         const player = world.player;
-        player.yaw = (player.yaw + yawDelta) % (Math.PI * 2);
-        player.pitch = clamp(player.pitch + pitchDelta, -0.77, 0.80);
-        yawDelta = pitchDelta = 0;
+        const turnLimit = 12 * clamp(elapsed, step, 1 / 60);
+        const fraction = mode === 'pc' ? turnLimit / Math.max(turnLimit, Math.hypot(yawDelta, pitchDelta)) : 1;
+        const yaw = yawDelta * fraction, pitch = pitchDelta * fraction;
+        player.yaw = (player.yaw + yaw) % (Math.PI * 2);
+        player.pitch = clamp(player.pitch + pitch, -0.77, 0.80);
+        yawDelta -= yaw;
+        pitchDelta -= pitch;
       }
       while (accumulator >= step) {
         world.tick(step, input.axes);

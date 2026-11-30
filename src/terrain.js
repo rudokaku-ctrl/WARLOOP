@@ -365,6 +365,18 @@
       return !this.parts.some(part => this.intersects(part, point, feet, radius, height));
     }
 
+    cameraClearance([x, y, z], reach, radius) {
+      const point = [x, z];
+      let clearance = reach;
+      for (const part of this.parts) {
+        const vertical = Math.max(part.bottom - y, y - part.top, 0);
+        if (vertical >= clearance || !near(part.profiles[0], point, point, clearance)) continue;
+        const distance = nearest(this.shape(part, y - radius), point).distance;
+        clearance = Math.min(clearance, Math.hypot(Math.max(0, distance), vertical));
+      }
+      return clearance;
+    }
+
     cast(point, delta, feet) {
       if (length(delta) <= epsilon) return null;
       const end = add(point, delta, 1);

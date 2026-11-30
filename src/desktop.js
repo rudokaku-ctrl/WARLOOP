@@ -5,6 +5,7 @@
   const shiftKeys = new Set(['ShiftLeft', 'ShiftRight']);
   const wheelQuietTime = 180;
   const wheelChargeGrace = 140;
+  const maxMouseSample = 240;
 
   class DesktopControls {
     constructor(surface, handlers) {
@@ -23,7 +24,9 @@
       window.addEventListener('blur', () => this.reset());
       window.addEventListener('pagehide', () => this.reset());
       document.addEventListener('mousemove', event => {
-        if (this.active) this.handlers.look(event.movementX, event.movementY);
+        const { movementX: x, movementY: y } = event;
+        if (!this.active || !this.locked || !(Math.hypot(x, y) <= maxMouseSample)) return;
+        this.handlers.look(x, y);
       });
       document.addEventListener('mousedown', event => this.mouseDown(event));
       document.addEventListener('mouseup', event => this.mouseUp(event));
@@ -69,6 +72,7 @@
       const lost = this.locked && !this.active;
       this.locked = this.active;
       if (!this.locked) this.reset();
+      else this.handlers.clearLook();
       this.handlers.lock(this.locked, lost && this.enabled);
     }
 

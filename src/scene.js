@@ -2,7 +2,7 @@
   'use strict';
 
   const { V, rotate, place, Mesh, hex, pose, equipmentFrame, drawSoldier, body, dummyBody,
-    hitBox, clamp, fenceParts, castleParts, rules, feedback } = Warloop;
+    hitBox, clamp, mix, smooth, fenceParts, castleParts, rules, feedback } = Warloop;
   const paint = Object.fromEntries(Object.entries({
     dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
     limestone: 'aeb1a0', timber: '6d4d37', wood: '946d47', cloth: 'aa5439', gold: 'efba65',
@@ -572,13 +572,16 @@
     }
     const pivot = place([0, 1.43 - feedback.dodge.followDip * V.length(world.dodgeView), 0], player);
     const offset = rotate([0.84, 0.32 - Math.sin(pitch) * 3.38, Math.cos(pitch) * 3.45], player.yaw);
-    let distance = 1;
-    const steps = Math.ceil(V.length(offset) / 0.12);
+    const radius = 0.13, padding = 0.52;
+    const steps = 32;
+    let distance = offset[1] < 0 ? clamp((pivot[1] - 0.22) / -offset[1], 0, 1) : 1;
     for (let i = 1; i <= steps; i++) {
-      const eye = V.add(pivot, V.scale(offset, i / steps));
-      if (eye[1] >= 0.22 && world.collision.clear([eye[0], eye[2]], eye[1] - 0.12, 0.12, 0.24)) continue;
-      distance = Math.max(0.12, (i - 1) / steps);
-      break;
+      const progress = i / steps;
+      const clearance = world.collision.cameraClearance(V.add(pivot, V.scale(offset, progress)), radius + padding, radius);
+      // Start shortening the camera arm before a corner blocks the line to the player.
+      const room = smooth(clamp((clearance - radius) / padding, 0, 1));
+      distance = Math.min(distance, mix((i - 1) / steps, 1, room));
+      if (room === 0) break;
     }
     return { eye: V.add(pivot, V.scale(offset, distance)), pitch, roll: 0 };
   }
