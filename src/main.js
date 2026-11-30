@@ -15,9 +15,6 @@
   const pcShortcuts = get('pcShortcuts');
   const sensitivity = get('mouseSensitivity');
   const sensitivityValue = get('mouseSensitivityValue');
-  const chargeGauge = get('pcCharge');
-  const chargeFill = get('pcChargeFill');
-  const chargeLabel = get('pcChargeLevel');
   const notice = get('notice');
   const stats = get('stats');
   const floaters = get('floaters');
@@ -174,7 +171,6 @@
       desktop.release();
     }
     desktop.enabled = desktopEnabled;
-    chargeGauge.hidden = mode !== 'pc' || !running;
     updateResume();
   }
 
@@ -294,11 +290,6 @@
     const chargeProgress = clamp(chargeTime / duration, 0, 1);
     attack.style.setProperty('--charge', `${layout.editing ? 0 : chargeProgress * 360}deg`);
     attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
-    if (mode === 'pc') {
-      chargeGauge.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 100}%`);
-      chargeFill.value = chargeProgress;
-      chargeLabel.textContent = charging || (released && player.chargeLevel > 0) ? chargedLabel : '溜め';
-    }
     const red = 1 - clamp((now - hurtAt) / (feedback.hurtFade * 1000), 0, 1);
     game.style.setProperty('--hurt', String(red ** 1.5));
     stick.classList.toggle('dashing', world.dashing);

@@ -70,24 +70,25 @@
     const leadFoot = dodgeX < -0.15 ? -1 : 1;
     const weightShift = Math.sin(recoil * Math.PI * 2) * unsteady;
     const death = actor.state === 'dead' ? smooth(clamp(actor.elapsed / 0.72, 0, 1)) : 0;
-    const gear = pose(actor);
+    const gear = pose(actor, true);
+    const brace = gear.brace ?? 0;
     const reach = actor.attackDirection === 'up' && (actor.state === 'active' || actor.state === 'recovery')
       ? Math.max(0, -gear.hand[2] - 0.37) : 0;
     const swing = actor.state === 'active' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.weapon.active, 0, 1)) : 0;
     const twist = actor.attackDirection === 'left' ? 1 : actor.attackDirection === 'right' ? -1 : 0;
     const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * twist * 0.14) *
-      (1 - gear.guard) + weightShift * 0.16;
+      (1 - gear.guard) + weightShift * 0.16 + brace * 0.32;
     const lean = running * 0.20 + walking * 0.08 - stagger * 0.27 - blocked * 0.17 - swing * 0.12 + landing * 0.18;
     const hipY = 0.87 + 0.008 * breath - landing * 0.105 - spring * 0.065 - unsteady * 0.115 -
-      walking * Math.cos(phase * 4 * Math.PI) * mix(0.025, 0.043, running) - dodge * 0.16;
+      walking * Math.cos(phase * 4 * Math.PI) * mix(0.025, 0.043, running) - dodge * 0.16 - brace * 0.052;
     const hips = [Math.sin(phase * Math.PI * 2) * walking * 0.034 + weightShift * 0.055 + dodgeX * dodge * 0.055,
       hipY, dodgeZ * dodge * 0.055];
     const torso = point => {
       const [x, y, z] = rotate(V.sub(point, [0, 0.87, 0]), torsoTurn);
       const tip = (stagger * 0.27 + blocked * 0.18) * y;
       return V.add(hips, [x + dx * y * walking * 0.07 + retreat[0] * tip + dodgeX * dodge * y * 0.33,
-        y - (x * dodgeX + z * dodgeZ) * dodge * 0.27,
-        z + dz * y * lean + retreat[2] * tip - reach * y * 0.22 + dodgeZ * dodge * y * 0.33]);
+        y - (x * dodgeX + z * dodgeZ) * dodge * 0.27 + x * brace * 0.11,
+        z + dz * y * lean + retreat[2] * tip - reach * y * 0.22 + dodgeZ * dodge * y * 0.33 - brace * y * 0.09]);
     };
     const foot = sign => {
       const cycle = (phase + (sign > 0 ? 0.5 : 0)) % 1;
@@ -176,6 +177,10 @@
       }
     }
     const equipment = equipmentFrame(actor, gear);
+    const brace = gear.brace ?? 0;
+    const viewCharge = first ? 0.20 * brace + 0.80 * smooth(clamp(brace / 0.46, 0, 1)) : 0;
+    const swordView = V.scale([-0.025, 0.085, -0.34], viewCharge);
+    const shieldView = V.scale([-0.10, -0.065, -0.10], viewCharge);
     const relaxed = actor.state === 'blockStagger' ? smooth(clamp(actor.elapsed / actor.duration, 0, 1)) ** 3
       : 1 - Math.max(gear.aim, gear.guard);
     const sway = [Math.sin(phase * 2 * Math.PI) * walking * .024, breath * .012 * (1 - walking) +
@@ -193,7 +198,8 @@
         V.add(right, [.18,.015,.035]), gear.guard * .88);
     for (const [sign, grip] of [[-1, left], [1, right]]) {
       const shoulder = torso([sign*.261,1.463,0.015]);
-      const elbow = bend(shoulder, grip, .33, .32, [sign * .70, -.88, .22]);
+      const elbow = bend(shoulder, grip, .33, .32,
+        [sign * (.70 + brace * .12), -.88 + brace * .40, .22 + brace * .20]);
       const start = arm(shoulder, sign), middle = drawHand(elbow, sign), end = drawHand(grip, sign);
       if (!first) {
         limb(start, middle, [[0,.094,.093],[.29,.102,.097],[.77,.076,.077],[1,.063,.064]], shades.cloth);
@@ -206,7 +212,8 @@
     }
     function drawHand(point, sign = 1) {
       const offset = first ? V.scale([-0.048 * sign, 0.085, -0.18], relaxed) : [0, 0, 0];
-      return arm(V.add(point, offset), sign);
+      const charged = sign > 0 ? swordView : shieldView;
+      return arm(V.add(point, V.add(offset, charged)), sign);
     }
     drawGear(gear, drawHand, point => drawHand(point, -1), equipment.toWorld, tabard);
   }

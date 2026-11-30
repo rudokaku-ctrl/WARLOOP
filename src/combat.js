@@ -13,6 +13,15 @@
   const swordGuardPose = { ...shieldGuardPose, hand: [-0.43, 1.44, -0.59], blade: V.unit([0.99, 0.10, 0]) };
   const attackStates = ['charging', 'windup', 'active', 'recovery'];
   const blendStates = ['guardSetup', 'guardRecovery', 'cancelToAttack', 'attackAbort'];
+  const chargePoses = [
+    { hand: [0.48, 1.20, -0.55], blade: [0.15, 0.72, -0.68], brace: 0.30 },
+    { hand: [0.40, 1.31, -0.49], blade: [-0.04, 0.68, -0.73], brace: 0.65 },
+    { hand: [0.30, 1.42, -0.39], blade: [-0.23, 0.54, -0.76], brace: 1.00 },
+  ].map(frame => ({
+    ...idlePose, ...frame, blade: V.unit(frame.blade), aim: 1,
+    shield: V.lerp(idleShield, [-0.49, 1.29, -0.52], frame.brace),
+    shieldTurn: mix(idlePose.shieldTurn, -0.23, frame.brace),
+  }));
 
   function blendPose(from, to, t) {
     return {
@@ -22,6 +31,7 @@
       shieldTurn: mix(from.shieldTurn, to.shieldTurn, t),
       guard: mix(from.guard, to.guard, t),
       aim: mix(from.aim, to.aim, t),
+      brace: mix(from.brace ?? 0, to.brace ?? 0, t),
     };
   }
 
@@ -46,16 +56,32 @@
       aim: smooth(clamp(progress / 0.16, 0, 1)) };
   }
 
-  function pose(fighter) {
+  function chargePose({ weapon, stamina }, held) {
+    let ready = blendPose(idlePose, chargePoses[0], smooth(clamp(held / 0.16, 0, 1)));
+    for (let level = 1; level < chargePoses.length; level++) {
+      const threshold = weapon.chargeAt[level];
+      const lead = level === 1 ? 0.12 : 0.21;
+      const approach = smooth(clamp((held - threshold + lead) / lead, 0, 1));
+      const available = smooth(clamp((stamina - weapon.attackCost[level] + 0.6) / 1.2, 0, 1));
+      ready = blendPose(ready, chargePoses[level], approach * available);
+    }
+    return ready;
+  }
+
+  function pose(fighter, visual = false) {
     const { state, elapsed, weapon, attackDirection } = fighter;
+    const transition = visual ? fighter.visualTransition : fighter.transitionPose;
     if (state === 'charging' || state === 'windup') {
       const held = state === 'charging' ? elapsed : fighter.releaseHold;
       const start = chargeProgress(held);
       const ready = attackPose(weapon, 'left', start);
-      if (state === 'charging') return ready;
+      if (state === 'charging') return visual ? chargePose(fighter, held) : ready;
       const phase = clamp(elapsed / weapon.windup, 0, 1);
       const selected = attackPose(weapon, attackDirection, mix(start, 0.40, phase));
-      return attackDirection === 'left' ? selected : blendPose(ready, selected, smooth(clamp(phase * 2.5, 0, 1)));
+      const windup = attackDirection === 'left' ? selected : blendPose(ready, selected, smooth(clamp(phase * 2.5, 0, 1)));
+      const blend = smooth(clamp(phase / 0.55, 0, 1));
+      // The charge animation blends into the existing blade path before the active window.
+      return visual && transition && blend < 1 ? blendPose(transition, windup, blend) : windup;
     }
     if (state === 'active' || state === 'recovery') {
       const progress = state === 'active'
@@ -68,7 +94,7 @@
     if (state === 'dodge') {
       const [x, , z] = rotate(fighter.dodgeDirection, -fighter.yaw);
       const weight = fighter.dodgeWeight;
-      const base = blendPose(fighter.transitionPose, idlePose, smooth(clamp(elapsed / 0.15, 0, 1)));
+      const base = blendPose(transition, idlePose, smooth(clamp(elapsed / 0.15, 0, 1)));
       return {
         ...base,
         hand: V.add(base.hand, V.scale([x * 0.13 + 0.05, -0.21, z * 0.14 + 0.08], weight)),
@@ -84,9 +110,9 @@
       if (state === 'guardSetup') target = fighter.shield ? shieldGuardPose : swordGuardPose;
       if (state === 'cancelToAttack') {
         const held = fighter.pendingFlick?.held ?? Math.min(elapsed, fighter.duration);
-        target = attackPose(weapon, 'left', chargeProgress(held));
+        target = visual ? chargePose(fighter, held) : attackPose(weapon, 'left', chargeProgress(held));
       }
-      const current = blendPose(fighter.transitionPose, target, smooth(progress));
+      const current = blendPose(transition, target, smooth(progress));
       if (state === 'cancelToAttack') {
         const shove = Math.sin(Math.PI * smooth(progress));
         current.hand[2] -= shove * 0.31;
@@ -99,7 +125,7 @@
       const flinch = Math.sin(Math.PI * progress);
       const recoil = { ...idlePose, hand: V.lerp(idleHand, [0.79, 0.98, 0.42], flinch),
         shield: V.lerp(idleShield, [-0.78, 0.92, 0.26], flinch) };
-      return blendPose(fighter.transitionPose, recoil, smooth(clamp(progress * 3, 0, 1)));
+      return blendPose(transition, recoil, smooth(clamp(progress * 3, 0, 1)));
     }
     if (state === 'blockStagger') {
       const progress = clamp(elapsed / fighter.duration, 0, 1);
@@ -113,7 +139,7 @@
       };
       return blendPose(pulled, idlePose, smooth(clamp((progress - 0.36) / 0.64, 0, 1)));
     }
-    if (state === 'dead') return blendPose(fighter.transitionPose, idlePose, smooth(clamp(elapsed / 0.35, 0, 1)));
+    if (state === 'dead') return blendPose(transition, idlePose, smooth(clamp(elapsed / 0.35, 0, 1)));
     return idlePose;
   }
 
@@ -267,6 +293,7 @@
 
     enter(state, duration = 0) {
       const blend = blendStates.includes(state) || state === 'dodge' || state === 'hitStagger' || state === 'dead';
+      this.visualTransition = blend || state === 'windup' ? pose(this, true) : null;
       this.transitionPose = blend ? pose(this) : null;
       if (state !== 'blockStagger') this.rebound = null;
       if (state !== 'dodge') this.dodgeDirection = null;
@@ -409,8 +436,8 @@
     cancelInto(state, duration, nextCost = 0) {
       if (this.cancelUsed || !this.canAfford(rules.cancelCost + nextCost)) return false;
       this.cancelUsed = true;
-      this.spend(rules.cancelCost);
       this.enter(state, duration);
+      this.spend(rules.cancelCost);
       return true;
     }
 
