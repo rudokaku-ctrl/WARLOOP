@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, drawSoldier, body, dummyBody,
+  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, combatAim, drawSoldier, body, dummyBody,
     hitBox, clamp, mix, smooth, fenceParts, castleParts, rules, feedback } = Warloop;
   const paint = Object.fromEntries(Object.entries({
     dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
@@ -562,13 +562,20 @@
     return world.collision.clear([x, z], height - 0.06, 0.07, 0.12) ? [x, height, z] : [eye[0], height, eye[2]];
   }
 
-  function cameraFor(world, first) {
+  function cameraFor(world, first, shake = [0, 0, 0]) {
     const player = world.player;
     const dead = player.state === 'dead';
     const pitch = dead ? -0.26 : player.pitch - (first ? 0 : 0.12);
+    const aim = combatAim(player);
+    const view = (position, roll) => {
+      const eye = V.add(position, shake);
+      if (dead) return { eye, yaw: player.yaw, pitch, roll };
+      const [x, y, z] = V.sub(aim, eye);
+      return { eye, yaw: Math.atan2(x, -z), pitch: Math.atan2(y, Math.hypot(x, z)), roll };
+    };
     if (first && !dead) {
-      const [x, , z] = rotate(world.dodgeView, -player.yaw);
-      return { eye: firstEye(world), pitch: pitch + z * feedback.dodge.pitch, roll: x * feedback.dodge.roll };
+      const [x] = rotate(world.dodgeView, -player.yaw);
+      return view(firstEye(world), x * feedback.dodge.roll);
     }
     const pivot = place([0, 1.43 - feedback.dodge.followDip * V.length(world.dodgeView), 0], player);
     const offset = rotate([0.84, 0.32 - Math.sin(pitch) * 3.38, Math.cos(pitch) * 3.45], player.yaw);
@@ -583,7 +590,7 @@
       distance = Math.min(distance, mix((i - 1) / steps, 1, room));
       if (room === 0) break;
     }
-    return { eye: V.add(pivot, V.scale(offset, distance)), pitch, roll: 0 };
+    return view(V.add(pivot, V.scale(offset, distance)), 0);
   }
 
   Object.assign(Warloop, { fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor });

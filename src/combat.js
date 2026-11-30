@@ -60,9 +60,37 @@
     return 0.16 * smooth(clamp(held / 0.24, 0, 1));
   }
 
-  function attackPose(weapon, direction, progress) {
-    return { ...idlePose, ...clipPose(weapon, direction, clamp(progress, 0, 0.40)),
+  function combatAim(actor) {
+    const pitch = actor.pitch ?? 0;
+    const distance = 1.86;
+    return place([0, 1.56 + Math.sin(pitch) * distance, -Math.cos(pitch) * distance], actor);
+  }
+
+  function aimedStrike(actor, direction, progress, animation) {
+    if (direction !== 'up' && direction !== 'down') return animation;
+    const thrust = direction === 'up';
+    const weight = thrust
+      ? smooth(clamp((progress - 0.24) / 0.16, 0, 1)) * (1 - smooth(clamp((progress - 0.75) / 0.20, 0, 1)))
+      : smooth(clamp((progress - 0.40) / 0.20, 0, 1)) * (1 - smooth(clamp((progress - 0.60) / 0.23, 0, 1)));
+    if (!weight) return animation;
+
+    const { weapon } = actor;
+    const aim = equipmentFrame(actor, animation).toLocal(combatAim(actor));
+    const strike = clipPose(weapon, direction, thrust ? 0.63 : 0.60);
+    const axis = V.unit(V.sub(aim, strike.hand));
+    const alignedHand = V.sub(aim, V.scale(axis, weapon.bladeLength));
+    // Move the thrust along its blade axis. Offset the overhead arc at the frame that crosses the aim.
+    const hand = thrust ? V.add(alignedHand, V.scale(axis, strike.hand[2] - animation.hand[2]))
+      : V.add(animation.hand, V.sub(alignedHand, strike.hand));
+    const blade = thrust ? axis : V.add(animation.blade, V.sub(axis, strike.blade));
+    return { ...animation, hand: V.lerp(animation.hand, hand, weight),
+      blade: V.unit(V.lerp(animation.blade, blade, weight)) };
+  }
+
+  function attackPose(actor, direction, progress) {
+    const animation = { ...idlePose, ...clipPose(actor.weapon, direction, clamp(progress, 0, 0.40)),
       aim: smooth(clamp(progress / 0.16, 0, 1)) };
+    return aimedStrike(actor, direction, progress, animation);
   }
 
   function chargePose(fighter, held) {
@@ -94,12 +122,12 @@
     if (state === 'charging' || state === 'windup') {
       const held = state === 'charging' ? elapsed : fighter.releaseHold;
       const start = chargeProgress(held);
-      const ready = attackPose(weapon, 'left', start);
+      const ready = attackPose(fighter, 'left', start);
       if (state === 'charging') {
         return visual ? blendChargeChange(fighter, chargePose(fighter, visualChargeTime(fighter, held))) : ready;
       }
       const phase = clamp(elapsed / weapon.windup, 0, 1);
-      const selected = attackPose(weapon, attackDirection, mix(start, 0.40, phase));
+      const selected = attackPose(fighter, attackDirection, mix(start, 0.40, phase));
       const windup = attackDirection === 'left' ? selected : blendPose(ready, selected, smooth(clamp(phase * 2.5, 0, 1)));
       const blend = smooth(clamp(phase / 0.55, 0, 1));
       // The charge animation blends into the existing blade path before the active window.
@@ -110,8 +138,9 @@
         ? mix(0.40, 0.75, elapsed / weapon.active)
         : mix(0.75, 1, elapsed / weapon.recovery);
       const shield = attackDirection === 'right' ? V.lerp(idleShield, [-0.70, 0.87, -0.07], Math.sin(progress * Math.PI)) : idleShield;
-      return { ...idlePose, ...clipPose(weapon, attackDirection, clamp(progress, 0, 1)), shield,
+      const animation = { ...idlePose, ...clipPose(weapon, attackDirection, clamp(progress, 0, 1)), shield,
         aim: 1 - smooth(clamp((progress - 0.75) / 0.25, 0, 1)) };
+      return aimedStrike(fighter, attackDirection, progress, animation);
     }
     if (state === 'dodge') {
       const [x, , z] = rotate(fighter.dodgeDirection, -fighter.yaw);
@@ -133,7 +162,7 @@
       if (state === 'cancelToAttack') {
         const held = fighter.pendingFlick?.held ?? Math.min(elapsed, fighter.duration);
         target = visual ? chargePose(fighter, fighter.pendingFlick?.visualHeld ?? visualChargeTime(fighter, held))
-          : attackPose(weapon, 'left', chargeProgress(held));
+          : attackPose(fighter, 'left', chargeProgress(held));
       }
       let current = blendPose(transition, target, smooth(progress));
       if (state === 'cancelToAttack') {
@@ -585,6 +614,6 @@
     return samples;
   }
 
-  Object.assign(Warloop, { Fighter, pose, equipmentFrame, attackCapsule, hitBox, segmentBox, sweep, touches,
+  Object.assign(Warloop, { Fighter, pose, equipmentFrame, combatAim, attackCapsule, hitBox, segmentBox, sweep, touches,
     capsuleContact, firstContact, reboundPose });
 })();

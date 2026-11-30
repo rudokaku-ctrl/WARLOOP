@@ -4,7 +4,7 @@
   const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
   const shiftKeys = new Set(['ShiftLeft', 'ShiftRight']);
   const wheelQuietTime = 180;
-  const wheelChargeGrace = 140;
+  const wheelChargeGrace = 230;
   const maxMouseSample = 240;
 
   class DesktopControls {

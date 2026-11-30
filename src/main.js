@@ -2,7 +2,7 @@
   'use strict';
 
   const { World, Renderer, Mesh, TouchControls, DesktopControls, ControlLayout, setupDisplay,
-    fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor, clamp, place, feedback, rules, V } = Warloop;
+    fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor, clamp, feedback, rules, V } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
   const field = get('field');
@@ -303,14 +303,7 @@
     const red = 1 - clamp((now - hurtAt) / (feedback.hurtFade * 1000), 0, 1);
     game.style.setProperty('--hurt', String(red ** 1.5));
     stick.classList.toggle('dashing', world.dashing);
-    const crosshair = get('crosshair');
-    const aim = first ? [field.clientWidth * 0.5, field.clientHeight * 0.5]
-      : renderer.project(place([0, 1.50 + 1.6 * Math.sin(player.pitch), -1.6 * Math.cos(player.pitch)], player));
-    crosshair.hidden = !aim || state === 'dead';
-    if (aim) {
-      crosshair.style.left = `${aim[0]}px`;
-      crosshair.style.top = `${aim[1]}px`;
-    }
+    get('crosshair').hidden = state === 'dead';
     if (now >= noticeUntil) notice.textContent = '';
     if (debug) {
       const lastImpact = world.impacts.at(-1);
@@ -392,15 +385,15 @@
       get('end').hidden = world.player.elapsed < 0.72;
     }
     previous = now;
-    const { eye, pitch, roll } = cameraFor(world, first);
     const shake = (now - hurtAt) / (feedback.shakeTime * 1000);
     const strength = feedback.shakeStrength * (1 - clamp(shake, 0, 1)) ** 2;
-    const cameraEye = strength > 0 ? V.add(eye, V.scale([Math.sin(shake * 24), Math.sin(shake * 31) * 0.58, 0], strength)) : eye;
+    const shakeOffset = strength > 0 ? V.scale([Math.sin(shake * 24), Math.sin(shake * 31) * 0.58, 0], strength) : undefined;
+    const { eye, yaw, pitch, roll } = cameraFor(world, first, shakeOffset);
     const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);
     slashMesh(slashes, world);
-    impactMesh(slashes, world, cameraEye);
+    impactMesh(slashes, world, eye);
     dodgeDustMesh(slashes, world);
-    renderer.render(cameraEye, world.player.yaw, pitch, dynamic, lines, slashes, roll);
+    renderer.render(eye, yaw, pitch, dynamic, lines, slashes, roll);
     updateHud(now);
     requestAnimationFrame(frame);
   }

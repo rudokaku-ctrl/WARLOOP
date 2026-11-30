@@ -92,7 +92,7 @@
       eye: [0, 1.74, -0.075], eyeBob: 0.014,
       hurtFade: 0.29, shakeTime: 0.17, shakeStrength: 0.024,
       dodge: {
-        response: 18, eyeShift: 0.075, eyeDip: 0.052, followDip: 0.023, pitch: 0.026, roll: 0.065,
+        response: 18, eyeShift: 0.075, eyeDip: 0.052, followDip: 0.023, roll: 0.065,
         dustSpacing: 0.23, dustTime: 0.24, dustReach: 0.24, dustOpacity: 0.34, dustLimit: 24,
       },
       impactLimit: 12,
