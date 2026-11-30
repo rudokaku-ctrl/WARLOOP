@@ -27,7 +27,15 @@
   function pose(actor) {
     if (actor.casting) return castingPose(actor, actor.state === 'release');
     const progress = actor.duration ? clamp(actor.elapsed / actor.duration, 0, 1) : 1;
-    if (actor.state === 'swing' || actor.state === 'recover') {
+    if ((actor.state === 'swing' || actor.state === 'recover') && actor.action) {
+      const action = actor.action.ability.id;
+      const aim = action === 'arrow' || action === 'orb' || action === 'pillars' || action === 'fan';
+      if (aim) {
+        const draw = action === 'arrow' ? { ...rest, right: [.28,1.67,.07], left: [-.25,1.60,-.82], strength: .88 }
+          : { ...rest, right: [.44,1.71,-.42], left: [-.30,1.34,-.50], strength: .8 };
+        const shoot = { ...draw, right: action === 'arrow' ? [.54,1.68,.21] : [.30,1.59,-.79], strength: 1 };
+        return actor.state === 'recover' ? blendPose(shoot,rest,smooth(progress)) : blendPose(rest,draw,smooth(progress));
+      }
       const draw = { ...rest, right: [.63, 1.63, .12], left: [-.49, 1.16, -.32], strength: .7 };
       const swing = { ...rest, right: [-.32, 1.29, -.66], left: [-.42, 1.17, -.33], strength: 1 };
       if (actor.state === 'recover') return blendPose(swing, rest, smooth(progress));
@@ -222,9 +230,13 @@
     }
 
     receiveDamage(amount, stagger) {
+      if (this.id === 0) {
+        this.hp = Math.max(1, this.hp - amount);
+        return;
+      }
       this.hp = Math.max(0, this.hp - amount);
       if (!this.hp) this.enter('dead', .72);
-      else if (stagger) this.enter('hitStagger', rules.hitStagger);
+      else if (stagger && (this.stats?.tier ?? 0) < 4) this.enter('hitStagger', rules.hitStagger);
     }
 
     tick(dt) {

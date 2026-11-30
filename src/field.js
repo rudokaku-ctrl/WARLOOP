@@ -55,7 +55,8 @@
       heightAt(x + i * width / 2, z + j * depth / 2))));
   }
 
-  function createField() {
+  function createField(mode = 'normal') {
+    if (mode === 'test') return { heightAt: () => 0, routeX: () => 0, extent, cell, blocks: [], items: [] };
     return { heightAt, routeX, extent, cell, blocks: terrain.map(block => ({ ...block, base: blockBase(block) })),
       items: items.map(([x,z]) => ({ position: [x,heightAt(x,z),z], cooldown: 0 })) };
   }

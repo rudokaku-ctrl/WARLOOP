@@ -63,9 +63,19 @@
       const route = Math.abs(x + cell / 2 - routeX(z)) < 2.45;
       const branch = Math.abs(z - 21 - Math.sin(x * .12) * 2) < 1.75 && x > -37 && x < 3;
       const clearing = (x - 4.85) ** 2 + (z + 3.6) ** 2 < 14;
-      const color = route || branch || clearing ? paint.dirt : paint.grass;
+      const test = world.mode === 'test';
+      const grid = (x % 10 === 0 || z % 10 === 0);
+      const color = test ? (grid ? paint.pineLight : paint.grass) : route || branch || clearing ? paint.dirt : paint.grass;
       const tint = V.scale(color, .955 + random() * .075 + .057 * Math.sin(x * .38 + z * .21));
       mesh.quad(point(x,z), point(x,z+cell), point(x+cell,z+cell), point(x+cell,z), tint);
+    }
+    if (world.mode === 'test') {
+      for (const [x,,z] of world.dummies.map(dummy => dummy.position)) {
+        ring(mesh,[x,.025,z],.72,.72,.91,paint.cream);
+      }
+      ring(mesh,[0,.027,3.5],3.1,3.1,.974,paint.mint);
+      for (let i=1;i<=4;i++) ring(mesh,[0,.024,3.5],i*10,i*10,.991,paint.pineLight,48);
+      return mesh;
     }
     for (let i = 0; i < 20; i++) {
       const angle = i / 20 * Math.PI * 2;
@@ -150,13 +160,19 @@
     disk(mesh, position[0], position[1] + .028, position[2], width, depth, paint.shadow, 16);
   }
 
-  function actorMesh(mesh, actor, clock, first, detailed = true) {
-    if (!first) shadow(mesh, actor.position, actor.state === 'dead' ? .58 : .43, .38);
-    drawMage(mesh, actor, first, clock, detailed);
+  function actorMesh(mesh, actor, clock, first, detailed = true, heightAt) {
+    if (!first && !actor.burrowed) {
+      const size=actor.stats?.radius ?? .43;
+      const [x,y,z]=actor.position;
+      shadow(mesh,[x,actor.stats?.flight ? heightAt(x,z) : y,z],size*(actor.state === 'dead' ? 1.3 : 1),size*.87);
+    }
+    if (actor.stats) Warloop.drawEnemy(mesh,actor,clock,detailed);
+    else drawMage(mesh, actor, first, clock, detailed);
   }
 
   function fighterOutline(lines, actor) {
-    if (actor.hp) outline(lines, hitBox(actor, body), paint.bodyDebug);
+    if (!actor.hp) return;
+    for (const box of actor.stats ? Warloop.enemyBoxes(actor) : [hitBox(actor,body)]) outline(lines,box,paint.bodyDebug);
   }
 
   function line(result, a, b, color) {
@@ -295,18 +311,21 @@
       if (debug) fighterOutline(lines, world.test);
     }
     const distant = enemy => Math.hypot(enemy.position[0] - world.player.position[0], enemy.position[2] - world.player.position[2]);
-    const sorted = world.enemies.map(enemy => [enemy, distant(enemy)]).filter(([, distance]) => distance < rules.drawDistance).sort((a, b) => a[1] - b[1]);
+    const sorted = world.enemies.map(enemy => [enemy, distant(enemy)]).filter(([enemy, distance]) =>
+      distance < Math.min(112,enemy.stats.drawRange + enemy.stats.footprint)).sort((a, b) => a[1] - b[1]);
     for (const [i, [enemy, distance]] of sorted.entries()) {
-      actorMesh(mesh, enemy, world.clock, false, i < 4 && distance < 12);
-      if (enemy.hp && enemy.hp < enemy.maxHp && distance < 21) {
+      actorMesh(mesh, enemy, world.clock, false, i < 5 && distance < 28,world.heightAt);
+      if (enemy.hp && enemy.hp < enemy.maxHp && distance < Math.max(21,enemy.stats.footprint+14)) {
         const ratio = enemy.hp / enemy.maxHp;
-        mesh.box(V.add(enemy.position,[0,2.29,0]),[.62,.065,.04],paint.dark,world.player.yaw);
-        mesh.box(V.add(enemy.position,rotate([-.28*(1-ratio),2.29,.024],world.player.yaw)),[.56*ratio,.024,.015],paint.cloth,world.player.yaw);
+        const y=enemy.stats.height+.34, width=Math.min(2.8,.56*enemy.stats.size);
+        mesh.box(V.add(enemy.position,[0,y,0]),[width+.06,.075*enemy.stats.size,.04],paint.dark,world.player.yaw);
+        mesh.box(V.add(enemy.position,rotate([-width*.5*(1-ratio),y,.026],world.player.yaw)),
+          [width*ratio,.034*enemy.stats.size,.015],paint.cloth,world.player.yaw);
       }
       if (debug) fighterOutline(lines, enemy);
     }
     const player = world.player;
-    actorMesh(mesh, player, world.clock, first && player.state !== 'dead');
+    actorMesh(mesh, player, world.clock, first);
     if (debug) {
       movementOutline(lines, world);
       fighterOutline(lines, player);
@@ -334,7 +353,7 @@
   function dodgeDustMesh(vertices, world) {
     const { dustTime, dustReach, dustOpacity } = feedback.dodge;
     const color = [0.76, 0.69, 0.53];
-    for (const { position, direction, time } of world.dodgeDust) {
+    for (const { position, direction, time, size = 1 } of world.dodgeDust) {
       const age = (world.clock - time) / dustTime;
       if (age >= 1) continue;
       const opacity = dustOpacity * (1 - age) ** 2;
@@ -342,9 +361,9 @@
       for (let i = -1; i <= 1; i++) {
         const center = V.add(position, V.add(V.scale(direction, -dustReach * (0.15 + age) * (1 - 0.2 * i)),
           V.scale(side, i * (0.10 + 0.11 * age))));
-        const spread = V.scale(side, 0.05 + 0.065 * age);
+        const spread = V.scale(side, (0.05 + 0.065 * age) * size);
         const base = V.add(center, [0, 0.029 + age * 0.075, 0]);
-        const top = V.add(center, [0, 0.12 + age * 0.15, 0]);
+        const top = V.add(center, [0, (0.12 + age * 0.15) * size, 0]);
         const tail = V.sub(base, V.scale(direction, 0.10 + age * 0.06));
         const left = V.sub(base, spread), right = V.add(base, spread);
         vertices.push(...left, ...color, 0, ...base, ...color, opacity, ...top, ...color, 0,

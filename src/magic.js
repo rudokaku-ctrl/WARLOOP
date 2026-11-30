@@ -159,10 +159,16 @@
     }
 
     inArea(actor, center, radius, height, surface) {
-      return this.targets(actor, true).filter(({ position }) => {
+      const contains = (position, padding = 0) => {
         const [x, y, z] = V.sub(position, center);
         const above = surface ? position[1] - surface(position[0], position[2]) : y;
-        return Math.abs(above) <= height && x * x + z * z <= radius * radius;
+        return Math.abs(above) <= height + padding && x * x + z * z <= (radius + padding) ** 2;
+      };
+      return this.targets(actor, true).filter(target => {
+        if (target.burrowed) return false;
+        if (target.stats?.rig !== 'serpent') return contains(target.position);
+        return Warloop.serpentPoints(target, this.world.clock, 15).some((point,i) =>
+          contains(point, 2.52 * (1 - i / 21)));
       });
     }
 
@@ -181,10 +187,12 @@
 
     damage(actor, target, amount, stagger = true) {
       if (!target.hp) return;
-      if (target.receiveDamage) target.receiveDamage(amount, stagger);
+      const before = target.hp;
+      const damage = Math.max(1,Math.round(amount*(1-(target.stats?.armor ?? 0))));
+      if (target.receiveDamage) target.receiveDamage(damage, stagger);
       else target.hit(amount);
       const playerHit = target === this.world.player;
-      this.world.events.damage(target.position, amount, playerHit ? 'hurt' : 'hit');
+      if (target.hp < before) this.world.events.damage(target.position, before-target.hp, playerHit ? 'hurt' : 'hit');
       if (!playerHit && stagger) this.world.events.sound('hit');
       if (!target.hp) this.world.defeated(actor, target);
     }
@@ -196,10 +204,13 @@
       const ground = this.groundContact(samples);
       if (ground && (!contact || ground.order < contact.order)) contact = ground;
       for (const target of this.targets(actor, true)) {
-        const hit = firstContact(samples, hitBox(target, dummies.includes(target) ? dummyBody : body));
-        if (hit && (!contact || hit.order < contact.order)) {
-          contact = hit;
-          victim = target;
+        const boxes = target.stats ? Warloop.enemyBoxes(target) : [hitBox(target,dummies.includes(target) ? dummyBody : body)];
+        for (const box of boxes) {
+          const hit = firstContact(samples, box);
+          if (hit && (!contact || hit.order < contact.order)) {
+            contact = hit;
+            victim = target;
+          }
         }
       }
       return { contact, victim };

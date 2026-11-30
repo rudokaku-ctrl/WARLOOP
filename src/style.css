@@ -168,6 +168,28 @@ button:active { filter: brightness(1.25); }
 }
 .labActions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 #lab button { padding: 4px; min-height: 32px; font-size: 10px; pointer-events: auto; }
+#lab { max-height: calc(100dvh - var(--inset-top) - 56px); overflow: auto; pointer-events: auto; touch-action: pan-y; }
+#summonMenu {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+  margin: 7px 0 5px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+#summonMenu label { grid-column: 1 / -1; font-size: 11px; color: #efdeb6; }
+#enemyType {
+  min-width: 0;
+  width: 100%;
+  padding: 4px;
+  color: #fff1d3;
+  background: #232d27;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 11px;
+}
 #stats, #enemyStats {
   display: block;
   margin-top: 5px;
@@ -526,6 +548,29 @@ kbd {
 }
 .startModes { display: flex; justify-content: center; gap: 10px; }
 .startModes button { flex: 1; max-width: 158px; white-space: nowrap; padding-inline: 8px; }
+.fieldModes {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  border: 0;
+  margin: 0 0 10px;
+  padding: 3px 0 0;
+}
+.fieldModes legend { margin: auto; color: #dbc799; font-size: 11px; }
+.fieldModes label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: clamp(9px,3dvh,13px);
+  background: #1d291f;
+}
+.fieldModes label:has(input:checked) { border-color: #d8b576; background: #3c412b; }
+.fieldModes input { margin: 0; accent-color: #e4be77; }
+#returnHome { min-height: 38px; margin-left: 6px; padding: 6px 13px; background: #29362b; border: 1px solid var(--border); border-radius: 4px; }
 #levelMenu { z-index: 5; background: radial-gradient(ellipse,#231c115d,#071817df); }
 .levelPanel { width: min(710px, 94vw); max-height: 90dvh; overflow: auto; padding: clamp(12px, 4vh, 26px); touch-action: pan-y; }
 .levelPanel h2 { color: #ffe1a2; margin: 4px 0 14px; font-size: clamp(17px, 6dvh, 29px); }

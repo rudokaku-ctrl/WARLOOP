@@ -65,7 +65,6 @@
         this.layout.containsMove(event.clientX, event.clientY) ? 'stick' :
           event.clientX - bounds.left >= bounds.width * 0.5 ? 'look' : null;
       if (!role) return;
-      if (role !== 'look' && this.handlers.actionLocked()) return;
       if (role !== 'look' && [...this.pointers.values()].some(pointer => pointer.role === role)) return;
       event.preventDefault();
       const pointer = { role, x: event.clientX, y: event.clientY };

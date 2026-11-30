@@ -3,7 +3,7 @@
 
   const { World, Renderer, Mesh, TouchControls, DesktopControls, ControlLayout, setupDisplay,
     fieldMesh, sceneMesh, magicEffects, dodgeDustMesh, firstEye, cameraFor, clamp, feedback, rules, spells,
-    slotDirections, upgrades, V, rotate } = Warloop;
+    slotDirections, upgrades, enemyTypes, threatNames, drawEnemyEffects, V, rotate } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
   const field = get('field');
@@ -25,12 +25,13 @@
   const spellIcons = [...game.querySelectorAll('#attack [data-slot], #pcSpells [data-slot]')];
   const levelMenu = get('levelMenu'), levelOptions = get('levelOptions'), keepSpells = get('keepSpells');
   let shownChoice = null;
+  let fieldMode = 'normal';
   const portrait = matchMedia('(orientation: portrait)');
   const coarsePointer = matchMedia('(pointer: coarse)');
   let mode = null;
   setupDisplay(() => mode ? mode === 'touch' : coarsePointer.matches);
   const states = { idle: '通常', casting: '詠唱', release: '発動', dodge: '回避', hitStagger: '被弾よろけ',
-    swing: '攻撃の構え', recover: '攻撃後', dead: '終了' };
+    swing: '攻撃の構え', rush: '突進', recover: '攻撃後', dead: '撃破' };
   const sounds = {
     fire: [[210, 62, .18, .15, 'triangle'], [90, 43, .20, .07, 'sawtooth']],
     thunder: [[1100, 190, .17, .13, 'sawtooth'], [580, 80, .21, .08, 'triangle']],
@@ -39,6 +40,12 @@
     level: [[392, 587, .22, .16, 'sine'], [587, 785, .30, .12, 'triangle', .11], [785, 1046, .34, .08, 'sine', .22]],
     hit: [[135, 52, .12, .19, 'triangle']],
     heal: [[392, 523, 0.14, 0.14, 'sine'], [587, 784, 0.20, 0.14, 'sine', 0.11]],
+    enemy1: [[259,91,.18,.095,'triangle']],
+    enemy2: [[194,62,.23,.13,'triangle']],
+    enemy3: [[143,43,.32,.15,'sawtooth'],[375,120,.21,.07,'triangle']],
+    enemy4: [[100,37,.47,.18,'triangle'],[261,52,.32,.08,'sawtooth',.05]],
+    enemy5: [[81,27,.59,.19,'triangle'],[154,32,.50,.12,'sawtooth',.035]],
+    enemy6: [[78,24,.67,.19,'triangle'],[384,131,.66,.11,'sine',.02],[727,257,.53,.07,'triangle',.14]],
   };
   let audio;
   function playSound(name) {
@@ -114,7 +121,6 @@
     flick(direction) { return castSlot(slotDirections.indexOf(direction)); },
     look: (dx, dy) => look(dx, dy, 2.7 / Math.max(280, field.clientHeight)),
     stopMoving() { world.dashing = false; },
-    actionLocked() { return world.player.staggered; },
   });
   const desktop = new DesktopControls(field, {
     dodge,
@@ -181,8 +187,10 @@
     touch.reset();
     desktop.reset();
     yawDelta = pitchDelta = 0;
-    world = new World(events);
-    world.spawnVisible = () => ({ ...cameraFor(world, first), aspect: field.clientWidth / Math.max(1,field.clientHeight) });
+    if (world.mode !== fieldMode) {
+      world = new World(events,undefined,fieldMode);
+      renderer.setField(fieldMesh(world));
+    } else world = new World(events,undefined,fieldMode);
     shownChoice = null;
     levelMenu.hidden = true;
     levelOptions.replaceChildren();
@@ -202,6 +210,7 @@
   }
 
   function start(controlMode) {
+    fieldMode = document.querySelector('[name="fieldMode"]:checked').value;
     mode = controlMode;
     game.dataset.mode = mode;
     if (mode === 'touch') layout.render();
@@ -231,7 +240,26 @@
     }
   });
   get('test').addEventListener('click', () => world.armTest());
-  get('spawnEnemy').addEventListener('click', () => world.spawnEnemy());
+  const summon = get('summonMenu'), enemyType = get('enemyType');
+  for (const [index, name] of threatNames.entries()) {
+    const group = document.createElement('optgroup');
+    group.label = '第' + (index+1) + '段階 · ' + name;
+    for (const [id,info] of Object.entries(enemyTypes)) if (info.tier === index+1) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = info.name + '  ·  第' + info.tier + '段階';
+      group.append(option);
+    }
+    enemyType.append(group);
+  }
+  get('openSummon').addEventListener('click', event => {
+    summon.hidden = !summon.hidden;
+    event.currentTarget.setAttribute('aria-expanded', String(!summon.hidden));
+  });
+  get('spawnEnemy').addEventListener('click', () => {
+    const enemy = world.spawnEnemy(enemyType.value);
+    if (enemy) events.notice(enemy.stats.name + 'を召喚');
+  });
   get('clearEnemies').addEventListener('click', () => world.clearEnemies());
   function openSettings() {
     settingsMenu.hidden = false;
@@ -240,6 +268,20 @@
   get('settings').addEventListener('click', openSettings);
   get('closeSettings').addEventListener('click', () => {
     settingsMenu.hidden = true;
+    syncInput();
+  });
+  get('finishRun').addEventListener('click', () => {
+    settingsMenu.hidden = true;
+    running = false;
+    syncInput();
+    showResults();
+    get('end').hidden = false;
+  });
+  get('returnHome').addEventListener('click', () => {
+    get('end').hidden = true;
+    get('entry').hidden = false;
+    delete game.dataset.mode;
+    mode = null;
     syncInput();
   });
   get('editControls').addEventListener('click', () => {
@@ -359,9 +401,8 @@
         world.speed.toFixed(2) + ' m/s  |  ' + (world.grounded ? '接地' : '空中') + (world.dashing ? '・ダッシュ' : ''),
         '自動ジャンプ ' + (world.jumpPath ? '軌道あり' : world.jumpProbe?.hit ? '障害物を検出' : '—'),
       ].join('\n');
-      get('enemyStats').textContent = world.enemies.filter(enemy => V.length(V.sub(enemy.position,player.position)) < 25).map(enemy =>
-        '敵 ' + enemy.id + '  ' + states[enemy.state] + '  HP ' + Math.ceil(enemy.hp) +
-        (enemy.spell ? '  ' + spells[enemy.spell].name : '')).join('\n');
+      get('enemyStats').textContent = world.enemies.map(enemy =>
+        enemy.stats.name + '　' + states[enemy.state] + '　HP ' + Math.ceil(enemy.hp) + '/' + enemy.maxHp).join('\n');
     }
     for (let index = flashes.length - 1; index >= 0; index--) {
       const flash = flashes[index];
@@ -402,35 +443,27 @@
       }
       while (accumulator >= step) {
         world.tick(step, input.axes);
-        if (world.player.staggered) input.interruptActions();
         accumulator -= step;
-        if (world.progression.choice || !world.player.hp) {
+        if (world.progression.choice) {
           accumulator = 0;
           break;
         }
       }
       updateChoice();
-      if (world.player.state === 'dead') {
-        running = false;
-        syncInput();
-        showResults();
-      }
     } else {
       accumulator = 0;
       yawDelta = pitchDelta = 0;
     }
-    if (world.player.state === 'dead') {
-      const dt = Math.min(0.083, (now - previous) / 1000);
-      world.advanceDefeat(world.player, dt);
-      get('end').hidden = world.player.elapsed < 0.72;
-    }
     previous = now;
-    const shake = (now - hurtAt) / (feedback.shakeTime * 1000);
-    const strength = feedback.shakeStrength * (1 - clamp(shake, 0, 1)) ** 2;
-    const shakeOffset = strength > 0 ? V.scale([Math.sin(shake * 24), Math.sin(shake * 31) * 0.58, 0], strength) : undefined;
+    const shake = clamp((now - hurtAt) / (feedback.shakeTime * 1000),0,1);
+    const strength = feedback.shakeStrength * (1 - shake) ** 2;
+    const rumble = world.enemyCombat.shake, time = world.clock;
+    const shakeOffset = [Math.sin(shake*24)*strength+Math.sin(time*38)*rumble*.55,
+      Math.sin(shake*31)*strength*.58+Math.sin(time*49)*rumble*.40,0];
     const { eye, yaw, pitch, roll } = cameraFor(world, first, shakeOffset);
     const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);
     magicEffects(effects, world);
+    drawEnemyEffects(effects,world,eye);
     dodgeDustMesh(effects, world);
     renderer.render(eye, yaw, pitch, dynamic, lines, effects, roll);
     updateHud(now);

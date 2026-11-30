@@ -40,9 +40,6 @@
 
   window.Warloop = {
     clamp, mix, smooth, V, rotate, place, localize, spells,
-    enemyTypes: { soldier: { name: '兵士', hp: 44, speed: .82, damage: 14, xp: 12,
-      notice: 21, reach: 1.36, windup: .47, recovery: .69 } },
-    encounter: { count: 10, debugLimit: 8, respawn: 2.8, minDistance: 18, maxDistance: 48 },
     controls: {
       actionScale: 1.5,
       actionGap: 11,

@@ -10,24 +10,28 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/warloop-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/warloop-192.png">
-  <link rel="stylesheet" href="./src/style.css?v=28">
-  <script defer src="./src/config.js?v=28"></script>
-  <script defer src="./src/field.js?v=28"></script>
-  <script defer src="./src/progression.js?v=28"></script>
-  <script defer src="./src/combat.js?v=28"></script>
-  <script defer src="./src/cpu.js?v=28"></script>
-  <script defer src="./src/terrain.js?v=28"></script>
-  <script defer src="./src/world.js?v=28"></script>
-  <script defer src="./src/renderer.js?v=28"></script>
-  <script defer src="./src/character.js?v=28"></script>
-  <script defer src="./src/scene.js?v=28"></script>
-  <script defer src="./src/magic.js?v=28"></script>
-  <script defer src="./src/magic-effects.js?v=28"></script>
-  <script defer src="./src/input.js?v=28"></script>
-  <script defer src="./src/desktop.js?v=28"></script>
+  <link rel="stylesheet" href="./src/style.css?v=29">
+  <script defer src="./src/config.js?v=29"></script>
+  <script defer src="./src/field.js?v=29"></script>
+  <script defer src="./src/progression.js?v=29"></script>
+  <script defer src="./src/enemies.js?v=29"></script>
+  <script defer src="./src/combat.js?v=29"></script>
+  <script defer src="./src/cpu.js?v=29"></script>
+  <script defer src="./src/terrain.js?v=29"></script>
+  <script defer src="./src/world.js?v=29"></script>
+  <script defer src="./src/renderer.js?v=29"></script>
+  <script defer src="./src/character.js?v=29"></script>
+  <script defer src="./src/enemy-models.js?v=29"></script>
+  <script defer src="./src/scene.js?v=29"></script>
+  <script defer src="./src/magic.js?v=29"></script>
+  <script defer src="./src/enemy-combat.js?v=29"></script>
+  <script defer src="./src/magic-effects.js?v=29"></script>
+  <script defer src="./src/enemy-effects.js?v=29"></script>
+  <script defer src="./src/input.js?v=29"></script>
+  <script defer src="./src/desktop.js?v=29"></script>
   <script defer src="./src/layout.js"></script>
-  <script defer src="./src/display.js?v=28"></script>
-  <script defer src="./src/main.js?v=28"></script>
+  <script defer src="./src/display.js?v=29"></script>
+  <script defer src="./src/main.js?v=29"></script>
 </head>
 <body>
   <main id="game" aria-label="WARLOOP 魔法使いの探索">
@@ -51,10 +55,15 @@
     </nav>
     <section id="lab" hidden aria-label="機能検証">
       <div class="labActions">
-        <button id="spawnEnemy" type="button">敵を配置</button>
-        <button id="clearEnemies" type="button">敵を全削除</button>
+        <button id="openSummon" type="button" aria-expanded="false">敵召喚</button>
+        <button id="clearEnemies" type="button">召喚した敵を全削除</button>
         <button id="test" type="button">試験魔法を発動</button>
       </div>
+      <section id="summonMenu" aria-label="敵召喚" hidden>
+        <label for="enemyType">敵と脅威段階</label>
+        <select id="enemyType"></select>
+        <button id="spawnEnemy" type="button">召喚する</button>
+      </section>
       <output id="stats"></output>
       <output id="enemyStats"></output>
       <div class="legend"><span>魔法の範囲</span><span>着弾</span><span>被弾</span><span>移動</span><span>障害物</span><span>ジャンプ</span></div>
@@ -107,6 +116,7 @@
           <input id="mouseSensitivity" type="range" min="35" max="250" step="5" value="100">
         </label>
         <button id="fullscreen" type="button">全画面表示</button>
+        <button id="finishRun" type="button">探索を終了</button>
         <button id="closeSettings" type="button">閉じる</button>
       </div>
     </section>
@@ -120,7 +130,12 @@
       <div class="panel">
         <p class="eyebrow">野営地の訓練場</p>
         <h1>WARLOOP</h1>
-        <p id="startHelp">火球を手に、兵士のいる草原へ。<br>敵を倒して強化や新しい魔法を獲得できます。</p>
+        <p id="startHelp">フィールドを選び、検証メニューから敵を召喚できます。</p>
+        <fieldset class="fieldModes">
+          <legend>フィールド</legend>
+          <label><input type="radio" name="fieldMode" value="normal" checked><span>通常フィールド</span></label>
+          <label><input type="radio" name="fieldMode" value="test"><span>テストフィールド</span></label>
+        </fieldset>
         <div class="startModes" role="group" aria-label="探索を始める操作モード">
           <button id="start" class="primary" type="button">スマホ</button>
           <button id="startPC" class="primary" type="button">PC</button>
@@ -138,13 +153,14 @@
     <section id="end" class="overlay" hidden>
       <div class="panel">
         <p class="eyebrow">探索終了</p>
-        <h2>体力が尽きました</h2>
+        <h2>探索リザルト</h2>
         <dl class="runResults">
           <div><dt>到達レベル</dt><dd id="resultLevel"></dd></div>
           <div><dt>撃破数</dt><dd id="resultKills"></dd></div>
           <div><dt>生存時間</dt><dd id="resultTime"></dd></div>
         </dl>
         <button id="restart" class="primary" type="button">もう一度探索する</button>
+        <button id="returnHome" type="button">ホームへ</button>
       </div>
     </section>
     <div id="rotation">

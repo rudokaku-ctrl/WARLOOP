@@ -390,15 +390,15 @@
       return clearance;
     }
 
-    cast(point, delta, feet) {
+    cast(point, delta, feet, radius = rules.radius, height = rules.height) {
       if (length(delta) <= epsilon) return null;
       const end = add(point, delta, 1);
       let best = null;
       for (const part of this.parts) {
-        if (part.top <= feet + skin || part.bottom >= feet + rules.height - skin) continue;
+        if (part.top <= feet + skin || part.bottom >= feet + height - skin) continue;
         const poly = this.shape(part, feet);
-        if (!near(poly, point, end, rules.radius)) continue;
-        const hit = castCircle(poly, point, delta, rules.radius);
+        if (!near(poly, point, end, radius)) continue;
+        const hit = castCircle(poly, point, delta, radius);
         if (hit && (!best || hit.time < best.time)) best = { ...hit, part };
       }
       return best;
@@ -408,30 +408,30 @@
       return point.map(n => clamp(n, -rules.fieldLimit, rules.fieldLimit));
     }
 
-    resolve(point, feet) {
+    resolve(point, feet, radius = rules.radius, height = rules.height) {
       let result = point;
       for (let i = 0; i < 8; i++) {
-        const overlap = this.parts.find(part => this.intersects(part, result, feet));
+        const overlap = this.parts.find(part => this.intersects(part, result, feet, radius, height));
         if (!overlap) return result;
         const { normal, distance } = nearest(this.shape(overlap, feet), result);
-        result = this.limit(add(result, normal, rules.radius - distance + skin));
+        result = this.limit(add(result, normal, radius - distance + skin));
       }
       // Two neighboring surfaces can push in opposite directions. Search from the original point.
       for (let distance = 0.08; distance <= 3; distance += 0.08) {
         for (let i = 0; i < 16; i++) {
           const angle = i * Math.PI / 8;
           const candidate = this.limit(add(point, [Math.cos(angle), Math.sin(angle)], distance));
-          if (this.clear(candidate, feet)) return candidate;
+          if (this.clear(candidate, feet, radius, height)) return candidate;
         }
       }
       return point;
     }
 
-    slide(start, delta, feet) {
-      let point = this.resolve(start, feet);
+    slide(start, delta, feet, radius = rules.radius, height = rules.height) {
+      let point = this.resolve(start, feet, radius, height);
       let remaining = sub(this.limit(add(point, delta, 1)), point);
       for (let i = 0; i < 5 && length(remaining) > epsilon; i++) {
-        const hit = this.cast(point, remaining, feet);
+        const hit = this.cast(point, remaining, feet, radius, height);
         if (!hit) return this.limit(add(point, remaining, 1));
         point = this.limit(add(point, remaining, Math.max(0, hit.time - skin / length(remaining))));
         remaining = remaining.map(n => n * (1 - hit.time));

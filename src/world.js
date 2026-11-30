@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { rules, spells, feedback, controls, Fighter, EnemyController, enemyTypes, encounter, Progression, createField,
+  const { rules, spells, feedback, controls, Fighter, EnemyController, enemyTypes, Progression, createField,
     TerrainCollision, TerrainSpellCollision, clamp, rotate, V } = Warloop;
   const body = { center: [0, 0.98, 0], half: [0.32, 0.91, 0.25] };
   const dummyBody = { center: [0, 1.13, 0], half: [0.39, 0.65, 0.25] };
@@ -52,125 +52,109 @@
   }
 
   class World {
-    constructor(events, obstacles) {
+    constructor(events, obstacles, mode = 'normal') {
       this.events = events;
       Object.assign(this, motionState());
       this.player = new Fighter(0, this);
       this.progression = new Progression();
       this.enemies = [];
       this.nextEnemy = 1;
-      this.field = createField();
+      this.field = createField(mode);
+      this.mode = mode;
       this.heightAt = obstacles ? () => 0 : this.field.heightAt;
       this.terrain = obstacles ?? this.field.blocks;
-      this.collision = new TerrainCollision(this.terrain, !obstacles);
+      this.collision = new TerrainCollision(this.terrain, !obstacles && mode === 'normal');
       this.spellCollision = new TerrainSpellCollision(this.terrain, !obstacles);
-      this.dummies = dummySpawns.map(position => new Dummy(position));
+      this.dummies = (mode === 'test' ? [[0,0,-7],[-5,0,-13],[5,0,-13]] : dummySpawns).map(position => new Dummy(position));
       this.items = obstacles ? [] : this.field.items;
       this.magic = new Warloop.Magic(this);
+      this.enemyCombat = new Warloop.EnemyCombat(this);
       this.dodgeDust = [];
       this.dodgeView = [0, 0, 0];
       this.test = null;
       this.kills = 0;
       this.clock = 0;
       this.levelFlash = -Infinity;
-      this.encounters = !obstacles;
-      this.respawnAt = 0;
-      this.spawnVisible = () => null;
-      if (this.encounters) this.populate();
     }
 
-    createEnemy(kind, position, natural) {
+    createEnemy(kind, position) {
       const fighter = new Fighter(this.nextEnemy++, motionState(), kind, enemyTypes[kind]);
       fighter.position = position;
+      fighter.heightAt = this.heightAt;
       fighter.yaw = Math.atan2(this.player.position[0] - position[0], position[2] - this.player.position[2]);
-      fighter.natural = natural;
+      fighter.abilityReady = this.clock + .8;
+      fighter.abilityIndex = 0;
+      fighter.worldClock = this.clock;
+      fighter.spawnAt = this.clock;
       fighter.controller = new EnemyController();
       this.enemies.push(fighter);
       return fighter;
     }
 
-    spawnPoint(x, z) {
-      const y = this.heightAt(x, z);
-      if (Math.max(Math.abs(x), Math.abs(z)) >= rules.fieldLimit - 1 ||
-          !this.collision.clear([x, z], y, rules.radius + .18)) return null;
-      const occupied = [this.player, ...this.enemies, ...this.dummies, this.test].some(actor => actor?.hp &&
-        Math.hypot(actor.position[0] - x, actor.position[2] - z) < 1.6);
-      return occupied ? null : [x, y, z];
-    }
-
-    populate() {
-      const starts = [[2,-12],[-22,8],[23,2],[-20,-19],[21,-18],[-32,22],[12,33],[-10,-34],[37,12],[32,-38]];
-      for (const [x,z] of starts.slice(0, encounter.count)) {
-        const point = this.spawnPoint(x,z);
-        if (point) this.createEnemy('soldier', point, true);
+    spawnPoint(kind, x, z, yaw) {
+      const info = enemyTypes[kind], y = this.heightAt(x,z);
+      const body = [x,y,z], clearance = info.radius;
+      const sample = (point, radius, height) => {
+        const [px,,pz] = point;
+        if (Math.max(Math.abs(px),Math.abs(pz)) + radius > rules.fieldLimit - 1 ||
+            !this.collision.clear([px,pz], this.heightAt(px,pz),radius,height)) return false;
+        return ![this.player,...this.enemies,...this.dummies,this.test].some(actor => {
+          if (!actor?.hp) return false;
+          const positions = actor.kind === 'serpent' ? Warloop.serpentPoints(actor,this.clock,12) : [actor.position];
+          return positions.some(([ax,,az]) => Math.hypot(ax-px,az-pz) < radius + (actor.stats?.radius ?? .45) + .45);
+        });
+      };
+      if (!sample(body,clearance,info.height)) return null;
+      if (info.rig === 'serpent') {
+        const spine = { position: body, yaw, heightAt: this.heightAt };
+        return Warloop.serpentPoints(spine,this.clock,18).every((point,i) =>
+          sample(point,4.1 - i * .13,info.height)) ? body : null;
       }
+      const edges = info.rig === 'dragon' || info.rig === 'angel'
+        ? [[info.footprint*.35,0,0],[-info.footprint*.35,0,0],[info.footprint*.72,0,0],
+          [-info.footprint*.72,0,0],[0,0,info.footprint*.52]]
+          : info.rig === 'kraken' ? [[5,0,0],[-5,0,0],[0,0,5],[0,0,-5]] : [];
+      return edges.every(offset => sample(V.add(body,rotate(offset,yaw)),clearance*.65,info.height)) ? body : null;
     }
 
-    spawnEnemy() {
-      if (!this.player.hp) return null;
-      if (this.enemies.filter(enemy => !enemy.natural && enemy.hp).length >= encounter.debugLimit) {
-        this.events.notice('検証用の兵士を追加できる上限です');
+    spawnEnemy(kind = 'soldier') {
+      const info = enemyTypes[kind];
+      if (!info || !this.player.hp) return null;
+      if (this.enemies.filter(enemy => enemy.hp).length >= 16) {
+        this.events.notice('同時に召喚できる敵は16体です');
         return null;
       }
-      for (const distance of [3.4, 4.7, 6]) for (const angle of [0,.36,-.36,.75,-.75,1.2,-1.2]) {
-        const [x,,z] = V.add(this.player.position, rotate([0,0,-distance],this.player.yaw + angle));
-        const position = this.spawnPoint(x,z);
-        if (position) return this.createEnemy('soldier', position, false);
+      const start = Math.max(3.6,info.radius + info.footprint*.62 + 2.2);
+      const player = this.player;
+      for (const step of [0,1,2,3,4,5,6,7,8]) for (const angle of [0,.31,-.31,.63,-.63,.98,-.98,1.4,-1.4,1.8,-1.8,2.6,-2.6,Math.PI]) {
+        const yaw = player.yaw + angle;
+        const [x,,z] = V.add(player.position,rotate([0,0,-start-step*(2.8+info.radius*.65)],yaw));
+        const point = this.spawnPoint(kind,x,z,yaw + Math.PI);
+        if (point) return this.createEnemy(kind,point);
       }
-      this.events.notice('兵士を配置できる空き地がありません');
+      this.events.notice('この場所に召喚できる空間がありません');
       return null;
-    }
-
-    refill() {
-      if (!this.encounters || this.clock < this.respawnAt ||
-          this.enemies.filter(enemy => enemy.natural && enemy.hp).length >= encounter.count) return;
-      this.respawnAt = this.clock + encounter.respawn;
-      const [x,,z] = this.player.position;
-      const view = this.spawnVisible();
-      const direction = view?.yaw ?? this.player.yaw;
-      const hiddenAngle = Math.max(1.27, Math.atan(Math.tan(29 * Math.PI / 180) * (view?.aspect ?? 2.2)) + .23);
-      for (let attempt = 0; attempt < 48; attempt++) {
-        const angle = direction + hiddenAngle + Math.random() * (Math.PI * 2 - hiddenAngle * 2);
-        const distance = encounter.minDistance + Math.random() * (encounter.maxDistance - encounter.minDistance);
-        const point = this.spawnPoint(x + Math.sin(angle) * distance, z - Math.cos(angle) * distance);
-        if (!point) continue;
-        if (view?.eye) {
-          const dx = point[0] - view.eye[0], dz = point[2] - view.eye[2];
-          const delta = Math.atan2(dx,-dz) - direction;
-          if (Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta))) < hiddenAngle) continue;
-        }
-        this.createEnemy('soldier', point, true);
-        return;
-      }
     }
 
     clearEnemies() {
       this.enemies.length = 0;
-      this.respawnAt = this.clock + encounter.respawn;
-      this.player.target = null;
+      this.enemyCombat.clear();
+      if (this.player.target?.kind) this.player.target = null;
     }
 
     defeated(actor, target) {
-      if (actor !== this.player || !target.kind || !this.player.hp) return;
+      if (actor !== this.player || !target.kind) return;
       this.kills++;
       if (this.progression.gain(target.stats.xp)) {
         this.levelFlash = this.clock;
         this.events.sound('level');
       }
-      if (target.natural) this.respawnAt = Math.max(this.respawnAt, this.clock + encounter.respawn);
     }
 
-    soldierCanReach(actor) {
-      const target = this.player;
-      const [dx,dy,dz] = V.sub(target.position,actor.position);
-      return Math.hypot(dx,dz) <= actor.stats.reach + .10 && Math.abs(dy) < 1.15 &&
-        !this.magic.solid(V.add(actor.position,[0,1.12,0]),V.add(target.position,[0,1.12,0]));
-    }
-
-    stepMovement([x, y, z], velocity, delta, dt) {
+    stepMovement([x, y, z], velocity, delta, dt, actor) {
       const nextVelocity = velocity - rules.gravity * dt;
       const nextY = y + (velocity + nextVelocity) * 0.5 * dt;
-      const [nx, nz] = this.collision.slide([x, z], delta, Math.max(y, nextY));
+      const [nx, nz] = this.collision.slide([x, z], delta, Math.max(y, nextY), actor?.stats?.radius, actor?.stats?.height);
       const floor = this.collision.support([nx, nz], Math.max(y, nextY));
       floor.height = Math.max(floor.height, this.heightAt(nx,nz));
       const landed = nextVelocity <= 0 && nextY <= floor.height;
@@ -187,7 +171,7 @@
       motion.jumpProbe = null;
       if (!motion.grounded) return false;
       motion.jumpPath = null;
-      if (speed < 0.5 || actor.slow) return false;
+      if (speed < 0.5 || actor.slow || actor.stats?.size > 1.4) return false;
       const start = [x, z];
       const distance = Math.min(rules.jumpProbe, speed * 0.23 + 0.09);
       const reach = [direction[0] * distance, direction[2] * distance];
@@ -233,7 +217,7 @@
       const speed = (motion.dashing ? rules.sprintSpeed : rules.walkSpeed) * magnitude *
         (actor.stats?.speed ?? this.progression.bonuses.speed) * (actor.slow ? rules.combatSpeed : 1) * (actor.chilledUntil > this.clock ? spells.ice.slow : 1);
       const [x, y, z] = actor.position;
-      const start = this.collision.resolve([x, z], y);
+      const start = this.collision.resolve([x, z], y, actor.stats?.radius, actor.stats?.height);
       if (motion.grounded && motion.jumpSource &&
           !this.collision.nearObstacle(motion.jumpSource, start, rules.radius + rules.jumpProbe)) motion.jumpSource = null;
       const position = [start[0], y, start[1]];
@@ -243,7 +227,7 @@
         motion.jumpPath = null;
       }
       const move = this.stepMovement(position, jump ? rules.jumpSpeed : motion.verticalSpeed,
-        forced ?? [direction[0] * speed * dt, direction[2] * speed * dt], dt);
+        forced ?? [direction[0] * speed * dt, direction[2] * speed * dt], dt, actor);
       const dx = move.position[0] - start[0], dz = move.position[2] - start[1];
       const covered = Math.hypot(dx, dz);
       motion.speed = covered / dt;
@@ -251,8 +235,9 @@
       motion.runBlend += ((motion.dashing && motion.speed > 0.15 ? 1 : 0) - motion.runBlend) * Math.min(1, dt * 10);
       const walk = forced ? 0 : Math.min(1, motion.speed / 0.9);
       motion.walkBlend += (walk - motion.walkBlend) * Math.min(1, dt * 13);
-      motion.stride = 1.19 + motion.runBlend * 0.52;
-      if (!forced && motion.grounded && move.grounded) motion.gait = (motion.gait + covered / motion.stride) % 1;
+      motion.stride = (1.19 + motion.runBlend * .52) * (actor.stats ? actor.stats.size * (1 + actor.stats.weight * .15) : 1);
+      if ((!forced || actor.state === 'rush') && motion.grounded && move.grounded)
+        motion.gait = (motion.gait + covered / motion.stride) % 1;
       if (actor.dodging && motion.grounded && move.grounded && covered > 0) {
         motion.dustDistance += covered;
         if (motion.dustDistance >= feedback.dodge.dustSpacing) {
@@ -270,9 +255,41 @@
     }
 
     tickFighter(actor, dt, axes) {
-      const forced = actor.retreatStep(dt) ?? actor.dodgeStep(dt);
+      const rush = actor.state === 'rush';
+      const dash = rush ? rotate([0,0,-actor.action.ability.speed*dt],actor.yaw) : null;
+      const forced = dash ? [dash[0],dash[2]] : actor.retreatStep(dt) ?? actor.dodgeStep(dt);
       actor.tick(dt);
       if (actor.hp) this.move(dt, axes, actor, forced);
+      if (actor.kind) {
+        actor.worldClock = this.clock;
+        actor.burrowed = actor.kind === 'worm' && actor.state === 'idle' && this.clock > (actor.surfaceUntil ?? actor.spawnAt + 1);
+        if (actor.stats.flight) {
+          const floor = this.heightAt(actor.position[0],actor.position[2]);
+          const airborne = actor.kind === 'angel' || (Math.sin(this.clock*.68+actor.id) > .13 && actor.state !== 'hitStagger');
+          const target = airborne ? actor.stats.flight + Math.sin(this.clock*2.3+actor.id)*.36 : 0;
+          const height = actor.flightHeight ?? 0;
+          actor.flightHeight = height + clamp(target-height,-2.8*dt,2.4*dt);
+          actor.position[1] = Math.max(actor.position[1],floor+actor.flightHeight);
+          if (actor.flightHeight > .05) {
+            actor.motion.grounded = false;
+            actor.motion.verticalSpeed = 0;
+          }
+        }
+        if ((rush || actor.kind === 'rider' || actor.kind === 'giant' || actor.kind === 'behemoth') && actor.motion.speed > .70 &&
+            this.clock >= (actor.dustAt ?? 0)) {
+          actor.dustAt = this.clock + .23;
+          if (this.dodgeDust.length >= 28) this.dodgeDust.shift();
+          this.dodgeDust.push({ position: this.enemyCombat.ground(actor.position),
+            direction: rotate([0,0,-1],actor.yaw), time: this.clock, size: Math.min(2.5,actor.stats.size) });
+          if (actor.stats.tier >= 4 && V.length(V.sub(actor.position,this.player.position)) < 20)
+            this.enemyCombat.shake = Math.max(this.enemyCombat.shake,.018);
+        }
+        if (rush && !actor.action.hit && this.enemyCombat.reach(actor,
+          { ...actor.action.ability, range: Warloop.chargeWidth(actor,actor.action.ability) })) {
+          actor.action.hit = true;
+          this.enemyCombat.hit(actor);
+        }
+      }
       if (actor === this.player && (actor.dodging || V.length(this.dodgeView))) {
         const target = actor.dodging ? V.scale(actor.dodgeDirection, actor.dodgeWeight) : [0, 0, 0];
         this.dodgeView = V.lerp(this.dodgeView, target, 1 - Math.exp(-feedback.dodge.response * dt));
@@ -280,10 +297,8 @@
       }
       if (actor.elapsed < actor.duration) return;
       if (actor.state === 'casting') this.magic.release(actor);
-      if (actor.state === 'swing') {
-        if (this.player.hp && this.soldierCanReach(actor)) this.magic.damage(actor, this.player, actor.stats.damage);
-        actor.enter('recover', actor.stats.recovery);
-      }
+      if (actor.state === 'swing') this.enemyCombat.release(actor);
+      if (rush && actor.state === 'rush' && actor.elapsed >= actor.duration) actor.enter('recover',actor.stats.recovery);
       if (actor.state === 'recover' && actor.elapsed >= actor.duration) actor.enter('idle');
     }
 
@@ -328,9 +343,9 @@
         if (test.state === 'idle' || (test.state === 'dead' && test.elapsed >= .72)) this.test = null;
       }
       this.enemies = this.enemies.filter(enemy => enemy.hp || enemy.elapsed < .84);
-      this.refill();
       this.separateFighters();
       this.magic.tick(dt);
+      this.enemyCombat.tick(dt);
       if (!this.player.hp) return;
       for (const item of this.items) {
         item.cooldown = Math.max(0, item.cooldown - dt);
@@ -356,15 +371,15 @@
         for (let j = i + 1; j < living.length; j++) {
           const b = living[j];
           const [dx, dy, dz] = V.sub(b.position, a.position);
-          const min = rules.radius * 2;
+          const min = (a.stats?.radius ?? rules.radius) + (b.stats?.radius ?? rules.radius);
           const distance = Math.hypot(dx, dz);
-          if (Math.abs(dy) > 0.9 || distance >= min) continue;
+          if (a.burrowed || b.burrowed || Math.abs(dy) > 1.25 || distance >= min) continue;
           const outward = distance > 0.001 ? [dx / distance, dz / distance] : [1, 0];
           for (const [actor, other, sign] of [[a, b, -1], [b, a, 1]]) {
             if (actor.staggered) continue;
             const [x, y, z] = actor.position;
             const shift = (min - distance) * sign * (other.staggered ? 1 : 0.5);
-            const point = this.collision.slide([x, z], outward.map(value => value * shift), y);
+            const point = this.collision.slide([x, z], outward.map(value => value * shift), y, actor.stats?.radius, actor.stats?.height);
             actor.position = [point[0], y, point[1]];
           }
         }

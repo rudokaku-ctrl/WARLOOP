@@ -116,8 +116,9 @@
   function drawMage(mesh, actor, first, clock, detailed) {
     const rig = magePose(actor, clock);
     const { gear, torso, foot, toWorld, walking, running, phase, air, stagger, breath } = rig;
-    const soldier = actor.kind === 'soldier';
-    const tabard = actor.id ? shades.red : shades.teal, lining = actor.id ? shades.redShadow : shades.blue;
+    const soldier = actor.stats?.rig === 'human' && actor.kind !== 'apprentice';
+    const tabard = actor.stats ? hex(actor.stats.tint) : actor.id ? shades.red : shades.teal;
+    const lining = actor.stats ? V.scale(tabard,.51) : actor.id ? shades.redShadow : shades.blue;
     const hem = actor.id ? shades.redHem : shades.blueHem;
     const core = point => toWorld(torso(point));
     const simplify = rows => detailed || rows.length <= 3 ? rows : [rows[0], rows[rows.length >> 1], rows.at(-1)];
@@ -204,7 +205,7 @@
       limb(forearm, end, [[0,.072,.074],[.37,.093,.089],[.76,.071,.072],[1,.055,.056]], lining);
       limb(V.lerp(middle, end, .82), V.lerp(middle, end, .96), [[0,.063,.065],[1,.065,.062]], hem);
       limb(end, fingers, [[0,.047,.043],[.54,.058,.037],[1,.035,.024]], shades.skin, 5);
-      if (soldier && sign > 0) {
+      if (soldier && sign > 0 && ['soldier','knight','goblin'].includes(actor.kind)) {
         const angle = actor.state === 'swing' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.duration, 0, 1)) : 0;
         const direction = V.unit(rotate([.74 * angle, .78, -.47], actor.yaw));
         const tip = V.add(end,V.scale(direction,.69));
