@@ -164,11 +164,12 @@ button:active { filter: brightness(1.25); }
   border-radius: 5px;
   padding: 7px;
   background: var(--panel);
-  pointer-events: none;
+  max-height: min(165px, calc(100dvh - var(--inset-top) - 56px));
+  overflow: auto;
+  touch-action: pan-y;
 }
 .labActions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 #lab button { padding: 4px; min-height: 32px; font-size: 10px; pointer-events: auto; }
-#lab { max-height: calc(100dvh - var(--inset-top) - 56px); overflow: auto; pointer-events: auto; touch-action: pan-y; }
 #summonMenu {
   display: grid;
   grid-template-columns: 1fr auto;
