@@ -1,23 +1,11 @@
 (() => {
   'use strict';
 
-  const { rules, spells, feedback, controls, Fighter, EnemyController, trainingAI,
+  const { rules, spells, feedback, controls, Fighter, EnemyController, enemyTypes, encounter, Progression, createField,
     TerrainCollision, TerrainSpellCollision, clamp, rotate, V } = Warloop;
   const body = { center: [0, 0.98, 0], half: [0.32, 0.91, 0.25] };
   const dummyBody = { center: [0, 1.13, 0], half: [0.39, 0.65, 0.25] };
 
-  const obstacle = (kind, x, z, width, depth, height) => ({ kind, x, z, width, depth, height });
-  const terrain = [
-    obstacle('step', -5.5, 0.4, 2.5, 2.0, 0.38),
-    obstacle('step', -5.5, -1.38, 2.5, 1.56, 0.65),
-    obstacle('fence', -8.1, -5.3, 3.1, 0.32, 0.52),
-    obstacle('fence', -4.8, -5.3, 3.1, 0.32, 0.52),
-    obstacle('rock', -2.6, -6.7, 1.35, 1.12, 0.53),
-    obstacle('rock', 7.6, 0.1, 1.65, 1.47, 0.66),
-    obstacle('boulder', 9.8, -3.9, 2.25, 1.9, 1.45),
-    obstacle('boulder', -9.2, 4.3, 2.1, 1.75, 1.37),
-    obstacle('fence', 2.6, -9, 3.9, 0.32, 0.52),
-  ];
   const dummySpawns = [
     [0, 0, 0.05], [3.95, 0, -3.25], [4.92, 0, -3.36], [5.90, 0, -3.15], [-1.5, 0, -9.8],
   ];
@@ -64,64 +52,127 @@
   }
 
   class World {
-    constructor(events, obstacles = terrain) {
+    constructor(events, obstacles) {
       this.events = events;
       Object.assign(this, motionState());
       this.player = new Fighter(0, this);
+      this.progression = new Progression();
       this.enemies = [];
       this.nextEnemy = 1;
-      this.terrain = obstacles;
-      this.collision = new TerrainCollision(obstacles);
-      this.spellCollision = new TerrainSpellCollision(obstacles, obstacles === terrain);
+      this.field = createField();
+      this.heightAt = obstacles ? () => 0 : this.field.heightAt;
+      this.terrain = obstacles ?? this.field.blocks;
+      this.collision = new TerrainCollision(this.terrain, !obstacles);
+      this.spellCollision = new TerrainSpellCollision(this.terrain, !obstacles);
       this.dummies = dummySpawns.map(position => new Dummy(position));
-      this.items = [[-2.5, 0, 2.55], [7.4, 0, -6.5], [-7.5, 0, -8.5]].map(position => ({ position, cooldown: 0 }));
+      this.items = obstacles ? [] : this.field.items;
       this.magic = new Warloop.Magic(this);
       this.dodgeDust = [];
       this.dodgeView = [0, 0, 0];
       this.test = null;
       this.kills = 0;
       this.clock = 0;
+      this.levelFlash = -Infinity;
+      this.encounters = !obstacles;
+      this.respawnAt = 0;
+      this.spawnVisible = () => null;
+      if (this.encounters) this.populate();
+    }
+
+    createEnemy(kind, position, natural) {
+      const fighter = new Fighter(this.nextEnemy++, motionState(), kind, enemyTypes[kind]);
+      fighter.position = position;
+      fighter.yaw = Math.atan2(this.player.position[0] - position[0], position[2] - this.player.position[2]);
+      fighter.natural = natural;
+      fighter.controller = new EnemyController();
+      this.enemies.push(fighter);
+      return fighter;
+    }
+
+    spawnPoint(x, z) {
+      const y = this.heightAt(x, z);
+      if (Math.max(Math.abs(x), Math.abs(z)) >= rules.fieldLimit - 1 ||
+          !this.collision.clear([x, z], y, rules.radius + .18)) return null;
+      const occupied = [this.player, ...this.enemies, ...this.dummies, this.test].some(actor => actor?.hp &&
+        Math.hypot(actor.position[0] - x, actor.position[2] - z) < 1.6);
+      return occupied ? null : [x, y, z];
+    }
+
+    populate() {
+      const starts = [[2,-12],[-22,8],[23,2],[-20,-19],[21,-18],[-32,22],[12,33],[-10,-34],[37,12],[32,-38]];
+      for (const [x,z] of starts.slice(0, encounter.count)) {
+        const point = this.spawnPoint(x,z);
+        if (point) this.createEnemy('soldier', point, true);
+      }
     }
 
     spawnEnemy() {
       if (!this.player.hp) return null;
-      if (this.enemies.length >= trainingAI.limit) {
-        this.events.notice(`敵は${trainingAI.limit}体まで配置できます`);
+      if (this.enemies.filter(enemy => !enemy.natural && enemy.hp).length >= encounter.debugLimit) {
+        this.events.notice('検証用の兵士を追加できる上限です');
         return null;
       }
-      const player = this.player;
-      const occupants = [player, ...this.enemies, ...this.dummies, ...(this.test ? [this.test] : [])];
-      for (const distance of [2.7, 3.5, 4.3, 5.2]) {
-        for (const angle of [0, 0.36, -0.36, 0.75, -0.75, 1.2, -1.2, 1.6, -1.6]) {
-          const [x, , z] = V.add(player.position, rotate([0, 0, -distance], player.yaw + angle));
-          const point = [x, z];
-          if (Math.max(Math.abs(x), Math.abs(z)) > rules.fieldLimit - rules.radius ||
-              !this.collision.clear(point, 0, rules.radius + 0.12) ||
-              occupants.some(other => Math.hypot(other.position[0] - x, other.position[2] - z) < 0.91)) continue;
-          const fighter = new Fighter(this.nextEnemy++, motionState());
-          fighter.position = [x, 0, z];
-          fighter.yaw = Math.atan2(player.position[0] - x, z - player.position[2]);
-          fighter.controller = new EnemyController();
-          this.enemies.push(fighter);
-          return fighter;
-        }
+      for (const distance of [3.4, 4.7, 6]) for (const angle of [0,.36,-.36,.75,-.75,1.2,-1.2]) {
+        const [x,,z] = V.add(this.player.position, rotate([0,0,-distance],this.player.yaw + angle));
+        const position = this.spawnPoint(x,z);
+        if (position) return this.createEnemy('soldier', position, false);
       }
-      this.events.notice('敵を配置できる空き地がありません');
+      this.events.notice('兵士を配置できる空き地がありません');
       return null;
+    }
+
+    refill() {
+      if (!this.encounters || this.clock < this.respawnAt ||
+          this.enemies.filter(enemy => enemy.natural && enemy.hp).length >= encounter.count) return;
+      this.respawnAt = this.clock + encounter.respawn;
+      const [x,,z] = this.player.position;
+      const view = this.spawnVisible();
+      const direction = view?.yaw ?? this.player.yaw;
+      const hiddenAngle = Math.max(1.27, Math.atan(Math.tan(29 * Math.PI / 180) * (view?.aspect ?? 2.2)) + .23);
+      for (let attempt = 0; attempt < 48; attempt++) {
+        const angle = direction + hiddenAngle + Math.random() * (Math.PI * 2 - hiddenAngle * 2);
+        const distance = encounter.minDistance + Math.random() * (encounter.maxDistance - encounter.minDistance);
+        const point = this.spawnPoint(x + Math.sin(angle) * distance, z - Math.cos(angle) * distance);
+        if (!point) continue;
+        if (view?.eye) {
+          const dx = point[0] - view.eye[0], dz = point[2] - view.eye[2];
+          const delta = Math.atan2(dx,-dz) - direction;
+          if (Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta))) < hiddenAngle) continue;
+        }
+        this.createEnemy('soldier', point, true);
+        return;
+      }
     }
 
     clearEnemies() {
       this.enemies.length = 0;
-      this.magic.projectiles = this.magic.projectiles.filter(shot => !shot.actor.id);
-      this.magic.fields = this.magic.fields.filter(field => !field.actor.id);
-      if (this.player.target?.id > 0 && this.player.target !== this.test) this.player.target = null;
+      this.respawnAt = this.clock + encounter.respawn;
+      this.player.target = null;
+    }
+
+    defeated(actor, target) {
+      if (actor !== this.player || !target.kind || !this.player.hp) return;
+      this.kills++;
+      if (this.progression.gain(target.stats.xp)) {
+        this.levelFlash = this.clock;
+        this.events.sound('level');
+      }
+      if (target.natural) this.respawnAt = Math.max(this.respawnAt, this.clock + encounter.respawn);
+    }
+
+    soldierCanReach(actor) {
+      const target = this.player;
+      const [dx,dy,dz] = V.sub(target.position,actor.position);
+      return Math.hypot(dx,dz) <= actor.stats.reach + .10 && Math.abs(dy) < 1.15 &&
+        !this.magic.solid(V.add(actor.position,[0,1.12,0]),V.add(target.position,[0,1.12,0]));
     }
 
     stepMovement([x, y, z], velocity, delta, dt) {
       const nextVelocity = velocity - rules.gravity * dt;
       const nextY = y + (velocity + nextVelocity) * 0.5 * dt;
       const [nx, nz] = this.collision.slide([x, z], delta, Math.max(y, nextY));
-      const floor = this.collision.support([nx, nz], y);
+      const floor = this.collision.support([nx, nz], Math.max(y, nextY));
+      floor.height = Math.max(floor.height, this.heightAt(nx,nz));
       const landed = nextVelocity <= 0 && nextY <= floor.height;
       return {
         position: [nx, landed ? floor.height : nextY, nz],
@@ -178,9 +229,9 @@
       const angle = Math.atan2(Math.abs(axes[0]), axes[1]) * 180 / Math.PI;
       const distanceLimit = motion.dashing ? dash.exitDistance : dash.enterDistance;
       const angleLimit = motion.dashing ? dash.exitAngle : dash.enterAngle;
-      motion.dashing = !actor.slow && magnitude >= distanceLimit && angle <= angleLimit;
+      motion.dashing = !actor.kind && !actor.slow && magnitude >= distanceLimit && angle <= angleLimit;
       const speed = (motion.dashing ? rules.sprintSpeed : rules.walkSpeed) * magnitude *
-        (actor.slow ? rules.combatSpeed : 1) * (actor.chilledUntil > this.clock ? spells.ice.slow : 1);
+        (actor.stats?.speed ?? this.progression.bonuses.speed) * (actor.slow ? rules.combatSpeed : 1) * (actor.chilledUntil > this.clock ? spells.ice.slow : 1);
       const [x, y, z] = actor.position;
       const start = this.collision.resolve([x, z], y);
       if (motion.grounded && motion.jumpSource &&
@@ -227,13 +278,20 @@
         this.dodgeView = V.lerp(this.dodgeView, target, 1 - Math.exp(-feedback.dodge.response * dt));
         if (!actor.dodging && V.length(this.dodgeView) < 0.001) this.dodgeView = target;
       }
-      if (actor.state === 'casting' && actor.elapsed >= actor.duration) this.magic.release(actor);
+      if (actor.elapsed < actor.duration) return;
+      if (actor.state === 'casting') this.magic.release(actor);
+      if (actor.state === 'swing') {
+        if (this.player.hp && this.soldierCanReach(actor)) this.magic.damage(actor, this.player, actor.stats.damage);
+        actor.enter('recover', actor.stats.recovery);
+      }
+      if (actor.state === 'recover' && actor.elapsed >= actor.duration) actor.enter('idle');
     }
 
     armTest() {
       if (this.test || !this.player.hp) return;
       const player = this.player;
       const position = V.add(player.position, rotate([0, 0, -3.65], player.yaw));
+      position[1] = this.heightAt(position[0], position[2]);
       if (!this.collision.clear([position[0], position[2]], position[1]) ||
           Math.max(Math.abs(position[0]), Math.abs(position[2])) > rules.fieldLimit) {
         this.events.notice('正面に試験用の空きがありません');
@@ -249,6 +307,7 @@
     }
 
     tick(dt, axes) {
+      if (this.progression.choice || !this.player.hp) return;
       this.clock += dt;
       for (const dummy of this.dummies) dummy.tick(dt);
       if (this.player.state === 'dead') return;
@@ -268,13 +327,15 @@
         else this.advanceDefeat(test, dt);
         if (test.state === 'idle' || (test.state === 'dead' && test.elapsed >= .72)) this.test = null;
       }
+      this.enemies = this.enemies.filter(enemy => enemy.hp || enemy.elapsed < .84);
+      this.refill();
       this.separateFighters();
       this.magic.tick(dt);
       if (!this.player.hp) return;
       for (const item of this.items) {
         item.cooldown = Math.max(0, item.cooldown - dt);
-        if (item.cooldown || this.player.hp >= rules.maxHp || V.length(V.sub(item.position, this.player.position)) > 0.69) continue;
-        const amount = Math.min(rules.maxHp - this.player.hp, rules.itemHeal);
+        if (item.cooldown || this.player.hp >= this.player.maxHp || V.length(V.sub(item.position, this.player.position)) > 0.69) continue;
+        const amount = Math.min(this.player.maxHp - this.player.hp, rules.itemHeal);
         this.player.hp += amount;
         item.cooldown = rules.itemRespawn;
         this.events.notice(`HP +${amount}`);

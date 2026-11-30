@@ -99,6 +99,9 @@
       } else if (event.code === 'KeyV') {
         event.preventDefault();
         if (!event.repeat) this.handlers.camera();
+      } else if (/^Digit[1-4]$/.test(event.code)) {
+        event.preventDefault();
+        if (!event.repeat) this.handlers.cast(Number(event.code.at(-1)) - 1);
       } else if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
         event.preventDefault();
       }

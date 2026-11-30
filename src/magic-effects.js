@@ -11,13 +11,17 @@
     vertices.push(...a, ...color, alpha, ...b, ...color, alpha, ...c, ...color, alpha);
   }
 
-  function halo(vertices, center, radius, width, color, alpha, height = .075) {
+  function halo(vertices, center, radius, width, color, alpha, height = .075, surface) {
     const sides = 30;
     const inner = Math.max(0, radius - width);
+    const point = (r, angle) => {
+      const p = polar(center, r, angle, height);
+      if (surface) p[1] = surface(p[0], p[2]) + height;
+      return p;
+    };
     for (let i = 0; i < sides; i++) {
       const a = i * turn / sides, b = (i + 1) * turn / sides;
-      const p = polar(center, radius, a, height), q = polar(center, radius, b, height);
-      const r = polar(center, inner, b, height), s = polar(center, inner, a, height);
+      const p = point(radius, a), q = point(radius, b), r = point(inner, b), s = point(inner, a);
       triangle(vertices, p, q, r, color, alpha);
       triangle(vertices, p, r, s, color, alpha);
     }
@@ -67,7 +71,7 @@
     }
     for (const shot of magic.projectiles) {
       const point = shot.position, color = spells.fire.color;
-      crystal(vertices, point, spells.fire.radius, spells.fire.radius * 1.16, color, .94, clock * 9);
+      crystal(vertices, point, shot.spell.radius, shot.spell.radius * 1.16, color, .94, clock * 9);
       crystal(vertices, point, .095, .117, [1, .82, .31], .98, -clock * 11);
       const direction = V.unit(shot.velocity);
       for (let i = 1; i <= 5; i++) {
@@ -77,22 +81,24 @@
       }
     }
     for (const field of magic.fields) {
-      const { radius, color } = spells.ice;
+      const { radius, color } = field.spell;
       const fade = clamp(field.remaining / .62, 0, 1);
       const phase = clock - field.start;
-      halo(vertices, field.position, radius, radius, color, .21 * fade, .032);
-      halo(vertices, field.position, radius, .065, color, .83 * fade, .057);
-      halo(vertices, field.position, radius * .83, .025, white, (.25 + .08 * Math.sin(phase * 5)) * fade, .042);
+      const surface = (x, z) => magic.fieldHeight(field, x, z);
+      halo(vertices, field.position, radius, radius, color, .21 * fade, .032, surface);
+      halo(vertices, field.position, radius, .065, color, .83 * fade, .057, surface);
+      halo(vertices, field.position, radius * .83, .025, white, (.25 + .08 * Math.sin(phase * 5)) * fade, .042, surface);
       for (let i = 0; i < 10; i++) {
         const angle = i * 2.399;
         const point = polar(field.position, radius * (.32 + .062 * i), angle, .095);
+        point[1] = surface(point[0], point[2]) + .095;
         crystal(vertices, point, .085 + (i % 3) * .035, .19 + (i % 4) * .055, color, .68 * fade, angle);
         crystal(vertices, polar(point, .10, phase + i, .24 + .12 * Math.sin(phase * 2 + i)),
           .042, .065, color, .31 * fade, angle);
       }
     }
-    for (const { id, position, source, time } of magic.effects) {
-      const spell = spells[id], age = clamp((clock - time) / spell.effectTime, 0, 1);
+    for (const { id, position, source, time, spell } of magic.effects) {
+      const age = clamp((clock - time) / spell.effectTime, 0, 1);
       const fade = (1 - age) ** 1.4, color = spell.color;
       if (id === 'thunder') {
         lightning(vertices, position, color, fade, time * 11 + Math.floor(age * 7));
@@ -112,6 +118,15 @@
           crystal(vertices, point, .12 * fade, .22 * fade, i % 2 ? color : [1, .64, .13], .87 * fade, i);
         }
       }
+    }
+    const glow = world.player.hp ? clamp(world.progression.choice ? 1 : 1 - (clock - world.levelFlash) / .85, 0, 1) : 0;
+    if (glow > 0) {
+      const center = world.player.position;
+      const gold = [1,.80,.34];
+      halo(vertices,center,1.18-.33*glow,.073,gold,glow*.83);
+      halo(vertices,center,.91,.044,white,glow*.52,.36);
+      for (let i=0;i<8;i++) crystal(vertices,polar(center,.84,i*turn/8+clock,.30+i*.20),
+        .056,.19,gold,glow*.65,clock+i);
     }
   }
 

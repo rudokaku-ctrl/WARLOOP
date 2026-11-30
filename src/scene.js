@@ -57,49 +57,48 @@
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 4294967296;
     }
-    for (let z = -49; z < 50; z++) {
-      for (let x = -49; x < 50; x++) {
-        const route = x < 2.2 + Math.sin(z * 0.17) * 0.9 && x > -1.8 + Math.sin(z * 0.17) * 0.9 && z > -16;
-        const training = (x - 4.85) ** 2 + (z + 3.6) ** 2 < 14;
-        const color = route || training ? paint.dirt : paint.grass;
-        const tint = V.scale(color, 0.96 + random() * 0.08 + 0.055 * Math.sin(x * 0.49 + z * 0.24));
-        mesh.quad([x,0,z], [x,0,z+1], [x+1,0,z+1], [x+1,0,z], tint);
-      }
+    const { cell, extent, routeX } = world.field;
+    const point = (x,z) => [x,world.heightAt(x,z),z];
+    for (let z = -extent; z < extent; z += cell) for (let x = -extent; x < extent; x += cell) {
+      const route = Math.abs(x + cell / 2 - routeX(z)) < 2.45;
+      const branch = Math.abs(z - 21 - Math.sin(x * .12) * 2) < 1.75 && x > -37 && x < 3;
+      const clearing = (x - 4.85) ** 2 + (z + 3.6) ** 2 < 14;
+      const color = route || branch || clearing ? paint.dirt : paint.grass;
+      const tint = V.scale(color, .955 + random() * .075 + .057 * Math.sin(x * .38 + z * .21));
+      mesh.quad(point(x,z), point(x,z+cell), point(x+cell,z+cell), point(x+cell,z), tint);
     }
-    for (let i = 0; i < 19; i++) {
-      const angle = i / 19 * Math.PI * 2;
-      const x = 58 * Math.sin(angle), z = 58 * Math.cos(angle);
-      mesh.stone([x, -1, z], [22 + random() * 30, 4 + random() * 6, 19 + random() * 21],
-        V.scale(paint.pineLight, 1.03 + random() * 0.28), i);
+    for (let i = 0; i < 20; i++) {
+      const angle = i / 20 * Math.PI * 2;
+      mesh.stone([101 * Math.sin(angle), -1, 101 * Math.cos(angle)], [29 + random() * 24, 8 + random() * 8, 25 + random() * 24],
+        V.scale(paint.pineLight, 1.04 + random() * .26), i);
     }
-    for (let i = 0; i < 104; i++) {
-      const angle = i * 0.618 * 2 * Math.PI;
-      const distance = 24 + random() * 29;
-      const x = Math.sin(angle) * distance, z = Math.cos(angle) * distance, h = 2.6 + random() * 4.3;
-      mesh.beam([x, 0, z], [x, h * 0.57, z], h * 0.031, paint.timber, 5);
-      for (let tier = 0; tier < 3; tier++) {
-        mesh.beam([x, h * (0.25 + tier * 0.21), z], [x, h * (0.70 + tier * 0.15), z],
-          h * (0.26 - tier * 0.06), tier === 2 ? paint.pineLight : paint.pine, 7, 0);
-      }
+    for (let i = 0; i < 156; i++) {
+      const angle = i * .618 * Math.PI * 2;
+      const distance = 19 + random() * 91;
+      const x = Math.sin(angle) * distance, z = Math.cos(angle) * distance;
+      if (Math.abs(x - routeX(z)) < 4) continue;
+      const y = world.heightAt(x,z), h = 2.9 + random() * 4.7;
+      mesh.beam([x,y,z],[x,y+h*.58,z],h*.035,paint.timber,5);
+      for (let tier = 0; tier < 3; tier++) mesh.beam([x,y+h*(.25+tier*.21),z],[x,y+h*(.70+tier*.15),z],
+        h*(.26-tier*.06),tier === 2 ? paint.pineLight : paint.pine,6,0);
     }
-    for (let i = 0; i < 2450; i++) {
-      const x = (random() - 0.5) * 83, z = (random() - 0.5) * 83;
-      if (Math.abs(x) < 2 && z > -16 || (x - 5) ** 2 + (z + 3) ** 2 < 19) continue;
-      const h = 0.06 + random() * 0.17, t = random() * 0.08;
-      const color = V.lerp(paint.pineLight, paint.straw, random() * 0.47);
-      mesh.triangle([x - 0.033, 0.005, z], [x + t, h, z + t], [x + 0.026, 0.005, z], color);
-      mesh.triangle([x, 0.005, z - 0.026], [x - t * 0.3, h * 0.85, z + t], [x, 0.005, z + 0.025], color);
+    for (let i = 0; i < 2250; i++) {
+      const x = (random() - .5) * 175, z = (random() - .5) * 175;
+      if (Math.abs(x - routeX(z)) < 2.9 || (x - 5) ** 2 + (z + 3) ** 2 < 19) continue;
+      const y = world.heightAt(x,z), h = .06 + random() * .19, t = random() * .08;
+      const color = V.lerp(paint.pineLight,paint.straw,random()*.47);
+      mesh.triangle([x-.035,y+.005,z],[x+t,y+h,z+t],[x+.032,y+.005,z],color);
     }
     for (const block of world.terrain) {
-      const { x, z, width: w, depth: d, height: h, kind } = block;
-      disk(mesh, x, 0.014, z, w * 0.66, d * 0.68, paint.shadow);
+      const { x, z, width: w, depth: d, height: h, kind, base = 0 } = block;
+      disk(mesh, x, base + .014, z, w * 0.66, d * 0.68, paint.shadow);
       if (kind === 'rock' || kind === 'boulder') {
-        mesh.stone([x, 0, z], [w * 1.04, h, d * 1.04], paint.stone, x);
+        mesh.stone([x, base, z], [w * 1.04, h, d * 1.04], paint.stone, x);
       } else if (kind === 'step') {
-        mesh.box([x, h / 2, z], [w, h, d], paint.stone);
-        mesh.box([x, h - 0.032, z], [w, 0.064, d], paint.limestone);
+        mesh.box([x, base + h / 2, z], [w, h, d], paint.stone);
+        mesh.box([x, base + h - 0.032, z], [w, 0.064, d], paint.limestone);
         for (let seam = x - w / 2 + 0.55; seam < x + w / 2 - 0.12; seam += 0.58) {
-          mesh.box([seam, h * 0.44, z + d / 2], [0.022, h * 0.77, 0.013], paint.iron);
+          mesh.box([seam, base + h * .44, z + d / 2], [0.022, h * 0.77, 0.013], paint.iron);
         }
       } else {
         for (const part of fenceParts(block)) {
@@ -112,8 +111,8 @@
       disk(mesh, x, 0.016, z, 0.57, 0.57, paint.path);
       ring(mesh, [x, 0.021, z], 0.60, 0.60, 0.93, paint.cream);
     }
-    for (const { position: [x, , z] } of world.items) {
-      ring(mesh, [x, 0.024, z], 0.43, 0.43, 0.88, paint.mint);
+    for (const { position: [x, y, z] } of world.items) {
+      ring(mesh, [x, y + .024, z], 0.43, 0.43, 0.88, paint.mint);
     }
     pennant(mesh, -2.9, -3.7, paint.tabard);
     pennant(mesh, 2.9, -5.65, paint.cloth);
@@ -148,7 +147,7 @@
   pack.beam([0,0.337,0], [0,0.43,0], 0.075, paint.mint, 7, 0.043);
 
   function shadow(mesh, position, width, depth) {
-    disk(mesh, position[0], 0.028, position[2], width, depth, paint.shadow, 16);
+    disk(mesh, position[0], position[1] + .028, position[2], width, depth, paint.shadow, 16);
   }
 
   function actorMesh(mesh, actor, clock, first, detailed = true) {
@@ -296,9 +295,14 @@
       if (debug) fighterOutline(lines, world.test);
     }
     const distant = enemy => Math.hypot(enemy.position[0] - world.player.position[0], enemy.position[2] - world.player.position[2]);
-    const sorted = world.enemies.map(enemy => [enemy, distant(enemy)]).sort((a, b) => a[1] - b[1]);
+    const sorted = world.enemies.map(enemy => [enemy, distant(enemy)]).filter(([, distance]) => distance < rules.drawDistance).sort((a, b) => a[1] - b[1]);
     for (const [i, [enemy, distance]] of sorted.entries()) {
-      actorMesh(mesh, enemy, world.clock, false, i < 2 && distance < 6.2);
+      actorMesh(mesh, enemy, world.clock, false, i < 4 && distance < 12);
+      if (enemy.hp && enemy.hp < enemy.maxHp && distance < 21) {
+        const ratio = enemy.hp / enemy.maxHp;
+        mesh.box(V.add(enemy.position,[0,2.29,0]),[.62,.065,.04],paint.dark,world.player.yaw);
+        mesh.box(V.add(enemy.position,rotate([-.28*(1-ratio),2.29,.024],world.player.yaw)),[.56*ratio,.024,.015],paint.cloth,world.player.yaw);
+      }
       if (debug) fighterOutline(lines, enemy);
     }
     const player = world.player;
@@ -309,12 +313,15 @@
       if (!first && player.hp) cross(lines, firstEye(world), 0.085, paint.eyeDebug);
       for (const shot of world.magic.projectiles) {
         const point = shot.position;
-        capsuleOutline(lines, { a: point, b: V.add(point, [.001, 0, 0]), radius: spells.fire.radius }, spells.fire.color);
+        capsuleOutline(lines, { a: point, b: V.add(point, [.001, 0, 0]), radius: shot.spell.radius }, spells.fire.color);
       }
       for (const field of world.magic.fields) {
-        const { radius } = spells.ice;
-        for (const height of [.04, spells.ice.height]) {
-          const point = i => V.add(field.position, [Math.cos(i * Math.PI / 12) * radius, height, Math.sin(i * Math.PI / 12) * radius]);
+        const { radius, height: top } = field.spell;
+        for (const height of [.04, top]) {
+          const point = i => {
+            const [x,,z] = V.add(field.position, [Math.cos(i * Math.PI / 12) * radius, 0, Math.sin(i * Math.PI / 12) * radius]);
+            return [x, world.magic.fieldHeight(field, x, z) + height, z];
+          };
           for (let i = 0; i < 24; i++) line(lines, point(i), point(i + 1), spells.ice.color);
         }
       }
@@ -381,7 +388,8 @@
     let distance = offset[1] < 0 ? clamp((pivot[1] - 0.22) / -offset[1], 0, 1) : 1;
     for (let i = 1; i <= steps; i++) {
       const progress = i / steps;
-      const clearance = world.collision.cameraClearance(V.add(pivot, V.scale(offset, progress)), radius + padding, radius);
+      const point = V.add(pivot, V.scale(offset, progress));
+      const clearance = Math.min(point[1] - world.heightAt(point[0],point[2]), world.collision.cameraClearance(point, radius + padding, radius));
       // Start shortening the camera arm before a corner blocks the line to the player.
       const room = smooth(clamp((clearance - radius) / padding, 0, 1));
       distance = Math.min(distance, mix((i - 1) / steps, 1, room));

@@ -27,6 +27,13 @@
   function pose(actor) {
     if (actor.casting) return castingPose(actor, actor.state === 'release');
     const progress = actor.duration ? clamp(actor.elapsed / actor.duration, 0, 1) : 1;
+    if (actor.state === 'swing' || actor.state === 'recover') {
+      const draw = { ...rest, right: [.63, 1.63, .12], left: [-.49, 1.16, -.32], strength: .7 };
+      const swing = { ...rest, right: [-.32, 1.29, -.66], left: [-.42, 1.17, -.33], strength: 1 };
+      if (actor.state === 'recover') return blendPose(swing, rest, smooth(progress));
+      return progress < .7 ? blendPose(rest, draw, smooth(progress / .7))
+        : blendPose(draw, swing, smooth((progress - .7) / .3));
+    }
     if (actor.staggered || actor.state === 'dead' || actor.dodging) {
       const fold = Math.sin(Math.PI * progress);
       const target = { ...rest, right: [.52, 1.14 - .12 * fold, -.25], left: [-.52, 1.13 - .08 * fold, -.28] };
@@ -149,13 +156,16 @@
   }
 
   class Fighter {
-    constructor(id, motion) {
+    constructor(id, motion, kind = null, stats = null) {
       this.id = id;
       this.motion = motion;
+      this.kind = kind;
+      this.stats = stats;
       this.position = [0, 0, 3.5];
       this.yaw = 0;
       this.pitch = -.055;
-      this.hp = rules.maxHp;
+      this.maxHp = stats?.hp ?? rules.maxHp;
+      this.hp = this.maxHp;
       this.stamina = rules.maxStamina;
       this.cooldowns = Object.fromEntries(Object.keys(spells).map(spell => [spell, 0]));
       this.chilledUntil = 0;

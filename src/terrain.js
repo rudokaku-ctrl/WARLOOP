@@ -30,11 +30,12 @@
 
   function fenceParts(block) {
     const { x, z, width: w, height: h } = block;
+    const base = block.base ?? 0;
     return [
       ...[-0.45, 0, 0.45].map(f => ({ x: x + w * f, z, width: 0.13, depth: 0.15, bottom: 0, top: h })),
       { x, z, width: w, depth: 0.11, bottom: h - 0.16, top: h - 0.04 },
       { x, z, width: w, depth: 0.11, bottom: h - 0.38, top: h - 0.28 },
-    ];
+    ].map(part => ({ ...part, bottom: part.bottom + base, top: part.top + base }));
   }
 
   function castleParts() {
@@ -107,10 +108,10 @@
     return faces;
   }
 
-  function rockFaces({ x, z, width, depth, height }) {
+  function rockFaces({ x, z, width, depth, height, base = 0 }) {
     const faces = stoneFaces(width * 1.04, height, depth * 1.04, x);
     for (let i = 0; i < 8; i++) faces.push([[0, 0, 0], faces[i * 5][0], faces[i * 5 + 1][2]]);
-    return faces.map(face => face.map(p => V.add([x, 0, z], p)));
+    return faces.map(face => face.map(p => V.add([x, base, z], p)));
   }
 
   // The closest pair between two bounded segments, including endpoint and parallel cases.
@@ -204,7 +205,8 @@
     constructor(terrain, includeStructures = true) {
       this.solids = terrain.flatMap(block => {
         if (block.kind === 'rock' || block.kind === 'boulder') return [strikeMesh(rockFaces(block), block.kind)];
-        const parts = block.kind === 'fence' ? fenceParts(block) : [{ ...block, bottom: 0, top: block.height }];
+        const base = block.base ?? 0;
+        const parts = block.kind === 'fence' ? fenceParts(block) : [{ ...block, bottom: base, top: base + block.height }];
         return parts.map(({ x, z, width, depth, bottom, top }) => strikeBox(
           { center: [x, (bottom + top) / 2, z], size: [width, top - bottom, depth] },
           block.material ?? (block.kind === 'fence' ? 'wood' : 'stone'), block.kind,
@@ -344,15 +346,26 @@
   }
 
   class TerrainCollision {
-    constructor(terrain) {
+    constructor(terrain, includeStructures = false) {
       this.parts = terrain.flatMap(block => {
-        const parts = block.kind === 'fence' ? fenceParts(block) : [{ ...block, bottom: 0, top: block.height }];
+        const base = block.base ?? 0;
+        const parts = block.kind === 'fence' ? fenceParts(block) : [{ ...block, bottom: base, top: base + block.height }];
         return parts.map(part => collider(block, part));
       });
+      if (includeStructures) {
+        for (const part of castleParts()) {
+          if (part.shape === 'box' && part.yaw) continue;
+          const [x, y, z] = part.shape === 'box' ? part.center : part.a;
+          const [width, height, depth] = part.shape === 'box' ? part.size : [part.radius * 2,part.b[1]-y,part.radius * 2];
+          const bottom = part.shape === 'box' ? y - height / 2 : y;
+          const block = { kind: part.label, x, z, width, depth, height, bottom, top: bottom + height };
+          this.parts.push(collider(block, block));
+        }
+      }
     }
 
     shape(part, feet) {
-      return part.profiles[clamp(Math.floor((feet + skin) / part.top * part.profiles.length), 0, part.profiles.length - 1)];
+      return part.profiles[clamp(Math.floor((feet - part.bottom + skin) / (part.top - part.bottom) * part.profiles.length), 0, part.profiles.length - 1)];
     }
 
     intersects(part, point, feet, radius = rules.radius, height = rules.height) {
@@ -441,7 +454,7 @@
           if (overlaps(profiles[mid])) low = mid;
           else high = mid;
         }
-        const top = shape.top * (low + 1) / profiles.length;
+        const top = shape.bottom + (shape.top - shape.bottom) * (low + 1) / profiles.length;
         if (top > height && top <= ceiling + skin) {
           height = top;
           part = shape;

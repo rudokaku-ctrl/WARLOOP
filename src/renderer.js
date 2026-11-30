@@ -83,7 +83,7 @@
     void main() {
       vec2 uv = floor(v_position.xz * 11.0 + v_position.yy * 13.0);
       float grain = fract(sin(dot(mod(uv, 313.0), vec2(27.19, 17.47))) * 419.1);
-      float fog = smoothstep(21.0, 105.0, v_depth) * u_atmosphere;
+      float fog = smoothstep(29.0, 70.0, v_depth) * u_atmosphere;
       vec3 lit = v_color * (0.97 + grain * 0.06);
       gl_FragColor = vec4(mix(lit, vec3(0.70, 0.77, 0.72), fog), 1.0);
     }`;
@@ -155,7 +155,7 @@
   }
 
   function projection(aspect) {
-    const near = 0.055, far = 145, f = 1 / Math.tan(58 * Math.PI / 360);
+    const near = 0.055, far = 78, f = 1 / Math.tan(58 * Math.PI / 360);
     return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1,
       0, 0, (2 * far * near) / (near - far), 0];
   }

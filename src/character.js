@@ -116,6 +116,7 @@
   function drawMage(mesh, actor, first, clock, detailed) {
     const rig = magePose(actor, clock);
     const { gear, torso, foot, toWorld, walking, running, phase, air, stagger, breath } = rig;
+    const soldier = actor.kind === 'soldier';
     const tabard = actor.id ? shades.red : shades.teal, lining = actor.id ? shades.redShadow : shades.blue;
     const hem = actor.id ? shades.redHem : shades.blueHem;
     const core = point => toWorld(torso(point));
@@ -127,8 +128,12 @@
       shell([[0,.96,0,.213,.15],[0,1.11,0,.226,.163],[0,1.36,-.017,.285,.166],
         [0,1.49,0,.301,.139],[0,1.57,.012,.162,.102]], core, tabard);
       shell([[0,1.37,.018,.30,.157],[0,1.43,.012,.302,.165],[0,1.55,0,.169,.114]], core, lining);
-      shell([[0,.50,0,.29,.18],[0,.65,0,.261,.166],[0,.97,0,.217,.151]], core, tabard);
-      shell([[0,.49,0,.294,.184],[0,.526,0,.288,.182]], core, hem);
+      if (soldier) {
+        shell([[0,1.14,0,.239,.165],[0,1.38,-.01,.291,.174],[0,1.5,0,.286,.143]], core, shades.darkSteel);
+      } else {
+        shell([[0,.50,0,.29,.18],[0,.65,0,.261,.166],[0,.97,0,.217,.151]], core, tabard);
+        shell([[0,.49,0,.294,.184],[0,.526,0,.288,.182]], core, hem);
+      }
       shell([[0,.969,0,.227,.158],[0,1.026,0,.224,.153]], core, shades.leather);
       const plate = (points, color) => mesh.quad(...points.map(core), color);
       plate([[-.059,.978,-.152],[.053,.978,-.152],[.053,1.024,-.155],[-.059,1.024,-.155]], shades.gold);
@@ -149,12 +154,18 @@
         (y - 1.64) * Math.sin(headPitch) + z * Math.cos(headPitch)]);
       shell([[0,1.58,-.007,.085,.082],[0,1.65,-.012,.125,.115],[0,1.81,-.014,.126,.113]],
         head, shades.skin);
-      shell([[0,1.58,.025,.152,.121],[0,1.66,.024,.168,.154],[0,1.818,.009,.173,.158],
-        [0,1.924,.031,.128,.129],[0,2.033,.095,.028,.039],[0,2.06,.110,.005,.008]], head, lining);
       const hood = points => mesh.quad(...points.map(head), hem);
-      hood([[-.158,1.65,-.082],[-.142,1.628,-.092],[-.068,1.845,-.138],[-.073,1.88,-.13]]);
-      hood([[.158,1.65,-.082],[.142,1.628,-.092],[.068,1.845,-.138],[.073,1.88,-.13]]);
-      hood([[-.073,1.88,-.13],[-.068,1.845,-.138],[.068,1.845,-.138],[.073,1.88,-.13]]);
+      if (soldier) {
+        shell([[0,1.72,0,.185,.161],[0,1.77,0,.172,.149],[0,1.92,.01,.119,.12],
+          [0,2.01,.01,.021,.027]], head, shades.steel);
+        mesh.quad(...[[-.026,1.62,-.132],[.026,1.62,-.132],[.029,1.79,-.145],[-.029,1.79,-.145]].map(head), shades.darkSteel);
+      } else {
+        shell([[0,1.58,.025,.152,.121],[0,1.66,.024,.168,.154],[0,1.818,.009,.173,.158],
+          [0,1.924,.031,.128,.129],[0,2.033,.095,.028,.039],[0,2.06,.110,.005,.008]], head, lining);
+        hood([[-.158,1.65,-.082],[-.142,1.628,-.092],[-.068,1.845,-.138],[-.073,1.88,-.13]]);
+        hood([[.158,1.65,-.082],[.142,1.628,-.092],[.068,1.845,-.138],[.073,1.88,-.13]]);
+        hood([[-.073,1.88,-.13],[-.068,1.845,-.138],[.068,1.845,-.138],[.073,1.88,-.13]]);
+      }
       for (const sign of [-1, 1]) {
         const hip = torso([sign*.135,.895,.006]);
         const ankle = foot(sign);
@@ -193,6 +204,15 @@
       limb(forearm, end, [[0,.072,.074],[.37,.093,.089],[.76,.071,.072],[1,.055,.056]], lining);
       limb(V.lerp(middle, end, .82), V.lerp(middle, end, .96), [[0,.063,.065],[1,.065,.062]], hem);
       limb(end, fingers, [[0,.047,.043],[.54,.058,.037],[1,.035,.024]], shades.skin, 5);
+      if (soldier && sign > 0) {
+        const angle = actor.state === 'swing' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.duration, 0, 1)) : 0;
+        const direction = V.unit(rotate([.74 * angle, .78, -.47], actor.yaw));
+        const tip = V.add(end,V.scale(direction,.69));
+        const side = V.scale(V.unit(V.cross(direction,[0,0,1])),.075);
+        mesh.beam(V.sub(end,V.scale(direction,.13)),V.add(end,V.scale(direction,.12)),.037,shades.leather,5);
+        mesh.beam(V.sub(end, side),V.add(end,side),.027,shades.gold,5);
+        mesh.beam(V.add(end,V.scale(direction,.06)),tip,.053,shades.steel,4,0,.44);
+      }
     }
   }
 

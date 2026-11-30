@@ -6,30 +6,32 @@
   <meta name="theme-color" content="#1c2924">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>WARLOOP | 野営地の訓練場</title>
+  <title>WARLOOP | 魔法使いの探索</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/warloop-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/warloop-192.png">
-  <link rel="stylesheet" href="./src/style.css?v=27">
-  <script defer src="./src/config.js?v=27"></script>
-  <script defer src="./src/combat.js?v=27"></script>
-  <script defer src="./src/cpu.js?v=27"></script>
-  <script defer src="./src/terrain.js?v=27"></script>
-  <script defer src="./src/world.js?v=27"></script>
-  <script defer src="./src/renderer.js?v=27"></script>
-  <script defer src="./src/character.js?v=27"></script>
-  <script defer src="./src/scene.js?v=27"></script>
-  <script defer src="./src/magic.js?v=27"></script>
-  <script defer src="./src/magic-effects.js?v=27"></script>
-  <script defer src="./src/input.js?v=27"></script>
-  <script defer src="./src/desktop.js?v=27"></script>
+  <link rel="stylesheet" href="./src/style.css?v=28">
+  <script defer src="./src/config.js?v=28"></script>
+  <script defer src="./src/field.js?v=28"></script>
+  <script defer src="./src/progression.js?v=28"></script>
+  <script defer src="./src/combat.js?v=28"></script>
+  <script defer src="./src/cpu.js?v=28"></script>
+  <script defer src="./src/terrain.js?v=28"></script>
+  <script defer src="./src/world.js?v=28"></script>
+  <script defer src="./src/renderer.js?v=28"></script>
+  <script defer src="./src/character.js?v=28"></script>
+  <script defer src="./src/scene.js?v=28"></script>
+  <script defer src="./src/magic.js?v=28"></script>
+  <script defer src="./src/magic-effects.js?v=28"></script>
+  <script defer src="./src/input.js?v=28"></script>
+  <script defer src="./src/desktop.js?v=28"></script>
   <script defer src="./src/layout.js"></script>
-  <script defer src="./src/display.js?v=27"></script>
-  <script defer src="./src/main.js?v=27"></script>
+  <script defer src="./src/display.js?v=28"></script>
+  <script defer src="./src/main.js?v=28"></script>
 </head>
 <body>
-  <main id="game" aria-label="WARLOOP 訓練場">
-    <canvas id="field" aria-label="3D訓練場"></canvas>
+  <main id="game" aria-label="WARLOOP 魔法使いの探索">
+    <canvas id="field" aria-label="3Dフィールド"></canvas>
     <div id="vignette" aria-hidden="true"></div>
     <div id="floaters" aria-hidden="true"></div>
     <section id="vitals" aria-label="プレイヤーの状態">
@@ -37,6 +39,11 @@
       <div class="meter stamina"><span>ST</span><i><b id="stBar"></b></i><output id="stValue"></output></div>
     </section>
     <div id="score"><span>撃破数</span><output id="kills">0</output></div>
+    <section id="experience" aria-label="レベルと経験値">
+      <span>Lv. <output id="level">1</output></span>
+      <progress id="xp" aria-label="経験値" value="0" max="24"></progress>
+      <output id="xpText">0 / 24</output>
+    </section>
     <nav id="tools" aria-label="設定">
       <button id="camera" type="button" aria-label="視点切替" aria-keyshortcuts="V">三人称</button>
       <button id="debug" type="button" aria-expanded="false">検証</button>
@@ -60,6 +67,7 @@
     <div id="pcShortcuts" aria-label="PC操作" hidden>
       <span><kbd>WASD</kbd> 移動</span>
       <span><kbd>Shift</kbd> 回避</span>
+      <span><kbd>1–4</kbd> 魔法</span>
       <span><kbd>V</kbd> 視点</span>
       <span><kbd>Esc</kbd> 設定</span>
     </div>
@@ -76,13 +84,19 @@
         <span class="actionLabel">回避</span>
       </button>
       <button id="attack" class="action" data-control="attack" type="button"
-        aria-label="上 ファイアーボール、右 サンダーボルト、下 アイスフィールド、左 マジックバースト">
-        <span class="spellIcon" data-spell="fire" aria-hidden="true"><b>♨</b><small></small></span>
-        <span class="spellIcon" data-spell="thunder" aria-hidden="true"><b>ϟ</b><small></small></span>
-        <span class="spellIcon" data-spell="ice" aria-hidden="true"><b>❄</b><small></small></span>
-        <span class="spellIcon" data-spell="burst" aria-hidden="true"><b>✹</b><small></small></span>
+        aria-label="魔法スロット。上・右・下・左へフリック">
+        <span class="spellIcon" data-slot="0" aria-hidden="true"><b></b><small></small></span>
+        <span class="spellIcon" data-slot="1" aria-hidden="true"><b></b><small></small></span>
+        <span class="spellIcon" data-slot="2" aria-hidden="true"><b></b><small></small></span>
+        <span class="spellIcon" data-slot="3" aria-hidden="true"><b></b><small></small></span>
         <span class="actionLabel">魔法</span>
       </button>
+    </div>
+    <div id="pcSpells" aria-label="装備中の魔法">
+      <div data-slot="0"><kbd>1</kbd><i><b></b><small></small></i></div>
+      <div data-slot="1"><kbd>2</kbd><i><b></b><small></small></i></div>
+      <div data-slot="2"><kbd>3</kbd><i><b></b><small></small></i></div>
+      <div data-slot="3"><kbd>4</kbd><i><b></b><small></small></i></div>
     </div>
     <section id="settingsMenu" class="overlay" aria-labelledby="settingsTitle" hidden>
       <div class="panel settingsPanel">
@@ -106,18 +120,31 @@
       <div class="panel">
         <p class="eyebrow">野営地の訓練場</p>
         <h1>WARLOOP</h1>
-        <p id="startHelp">上：火球　右：雷　下：氷域　左：衝撃波<br>スマホでボタンからフリック。PCは移動・視点・検証に対応。</p>
-        <div class="startModes" role="group" aria-label="訓練を始める操作モード">
+        <p id="startHelp">火球を手に、兵士のいる草原へ。<br>敵を倒して強化や新しい魔法を獲得できます。</p>
+        <div class="startModes" role="group" aria-label="探索を始める操作モード">
           <button id="start" class="primary" type="button">スマホ</button>
-          <button id="startPC" class="primary" type="button">PC（移動・検証）</button>
+          <button id="startPC" class="primary" type="button">PC</button>
         </div>
+      </div>
+    </section>
+    <section id="levelMenu" class="overlay" role="dialog" aria-modal="true" aria-labelledby="levelTitle" hidden>
+      <div class="panel levelPanel">
+        <p id="levelStep" class="eyebrow"></p>
+        <h2 id="levelTitle"></h2>
+        <div id="levelOptions"></div>
+        <button id="keepSpells" type="button" hidden>今の魔法を維持</button>
       </div>
     </section>
     <section id="end" class="overlay" hidden>
       <div class="panel">
-        <p class="eyebrow">訓練終了</p>
+        <p class="eyebrow">探索終了</p>
         <h2>体力が尽きました</h2>
-        <button id="restart" class="primary" type="button">もう一度訓練する</button>
+        <dl class="runResults">
+          <div><dt>到達レベル</dt><dd id="resultLevel"></dd></div>
+          <div><dt>撃破数</dt><dd id="resultKills"></dd></div>
+          <div><dt>生存時間</dt><dd id="resultTime"></dd></div>
+        </dl>
+        <button id="restart" class="primary" type="button">もう一度探索する</button>
       </div>
     </section>
     <div id="rotation">
