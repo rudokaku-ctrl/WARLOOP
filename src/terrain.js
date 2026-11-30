@@ -119,12 +119,12 @@
     const aa = V.dot(axis, axis), bb = V.dot(edge, edge), ab = V.dot(axis, edge);
     const ac = V.dot(axis, offset), bc = V.dot(edge, offset);
     const det = aa * bb - ab * ab;
-    let bladeRatio = det > epsilon ? clamp((ab * bc - bb * ac) / det, 0, 1) : 0;
-    const along = (ab * bladeRatio + bc) / bb;
+    let ratio = det > epsilon ? clamp((ab * bc - bb * ac) / det, 0, 1) : 0;
+    const along = (ab * ratio + bc) / bb;
     if ((along < 0 || along > 1) && aa > epsilon) {
-      bladeRatio = clamp((ab * clamp(along, 0, 1) - ac) / aa, 0, 1);
+      ratio = clamp((ab * clamp(along, 0, 1) - ac) / aa, 0, 1);
     }
-    return { bladeRatio, point: V.add(a, V.scale(edge, clamp(along, 0, 1))) };
+    return { ratio, point: V.add(a, V.scale(edge, clamp(along, 0, 1))) };
   }
 
   function triangle(points) {
@@ -156,8 +156,8 @@
       if (insideFace(face, projected)) consider(t, projected, face.normal);
     }
     face.points.forEach((p, i) => {
-      const { bladeRatio, point } = closestEdge(start, axis, p, face.edges[i]);
-      consider(bladeRatio, point, face.normal);
+      const { ratio, point } = closestEdge(start, axis, p, face.edges[i]);
+      consider(ratio, point, face.normal);
     });
   }
 
@@ -166,22 +166,22 @@
     return {
       bounds: bounds(points.flat()), material: 'stone', obstacle,
       contact({ a, b, radius }) {
-        const bladeBounds = bounds([a, b]);
+        const segmentBounds = bounds([a, b]);
         const axis = V.sub(b, a);
         let closest = null, distance = radius ** 2 + epsilon;
-        const consider = (bladeRatio, point, faceNormal) => {
-          const outward = V.sub(V.add(a, V.scale(axis, bladeRatio)), point);
+        const consider = (ratio, point, faceNormal) => {
+          const outward = V.sub(V.add(a, V.scale(axis, ratio)), point);
           const gap = V.dot(outward, outward);
           if (gap >= distance) return;
           distance = gap;
           const normal = gap > epsilon && V.dot(outward, faceNormal) > 0 ? V.unit(outward) : faceNormal;
-          closest = { point, normal, bladeRatio };
+          closest = { point, normal, ratio };
         };
         for (const face of faces) {
-          if (touchesBounds(bladeBounds, face.bounds, radius)) nearestOnFace(face, a, b, axis, consider);
+          if (touchesBounds(segmentBounds, face.bounds, radius)) nearestOnFace(face, a, b, axis, consider);
         }
         if (closest) return closest;
-        // A blade already entirely inside a solid must still stop. The closed mesh's
+        // A sample already entirely inside a solid must still stop. The closed mesh's
         // first surface on an upward ray distinguishes a point inside from one below it.
         let rise = Infinity, inside = false;
         for (const face of faces) {
@@ -200,7 +200,7 @@
     };
   }
 
-  class TerrainStrikeCollision {
+  class TerrainSpellCollision {
     constructor(terrain, includeStructures = true) {
       this.solids = terrain.flatMap(block => {
         if (block.kind === 'rock' || block.kind === 'boulder') return [strikeMesh(rockFaces(block), block.kind)];
@@ -456,5 +456,5 @@
     }
   }
 
-  Object.assign(Warloop, { TerrainCollision, TerrainStrikeCollision, stoneFaces, fenceParts, castleParts });
+  Object.assign(Warloop, { TerrainCollision, TerrainSpellCollision, stoneFaces, fenceParts, castleParts });
 })();

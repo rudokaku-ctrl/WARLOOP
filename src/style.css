@@ -337,65 +337,42 @@ kbd {
 #attack {
   --base-diameter: clamp(66px, 21dvh, 108px);
 }
-#attack .actionLabel {
-  font-size: clamp(10px, 3.3dvh, 16px);
-  white-space: nowrap;
-}
-.flickDirections {
+#attack .actionLabel { font-size: clamp(11px, 3.6dvh, 17px); }
+.spellIcon {
+  --remaining: 0deg;
   position: absolute;
-  inset: 0;
-  opacity: .62;
-}
-.flickDirections i {
-  position: absolute;
-  width: clamp(4px, 1.55dvh, 8px);
-  aspect-ratio: 1;
-  background: #e8cc93;
-  clip-path: polygon(50% 0, 100% 75%, 50% 56%, 0 75%);
-}
-.flickDirections i:nth-child(1) { top: 8%; left: 50%; transform: translateX(-50%); }
-.flickDirections i:nth-child(2) { top: 45%; right: 8%; transform: rotate(90deg); }
-.flickDirections i:nth-child(3) { bottom: 8%; left: 50%; transform: translateX(-50%) rotate(180deg); }
-.flickDirections i:nth-child(4) { top: 45%; left: 8%; transform: rotate(-90deg); }
-#guard {
-  --base-diameter: clamp(58px, 17.5dvh, 90px);
-  gap: clamp(3px, 1.1dvh, 6px);
-}
-#guard .symbol { width: clamp(18px, 7dvh, 31px); }
-.guardLabels {
   display: grid;
-  gap: 3px;
-  text-align: center;
-  font-size: clamp(9px, 2.8dvh, 13px);
-  line-height: 1.1;
+  place-items: center;
+  width: 27%;
+  aspect-ratio: 1;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: conic-gradient(#101718ed var(--remaining), #202820 0);
+  font: 750 clamp(13px, 5.7dvh, 25px)/1 system-ui, sans-serif;
+  text-shadow: 0 0 7px currentColor;
 }
-#guard .actionLabel { font-size: clamp(10px, 3.2dvh, 15px); }
+.spellIcon[data-ready="false"] b { opacity: .42; }
+.spellIcon small {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  min-width: 1.2em;
+  border-radius: 4px;
+  background: #151b1b;
+  color: #fff3dc;
+  font: 700 clamp(9px, 2.8dvh, 12px)/1.2 system-ui, sans-serif;
+  text-align: center;
+  text-shadow: none;
+}
+.spellIcon small:empty { display: none; }
+.spellIcon[data-spell="fire"] { top: 7%; left: 36.5%; color: #ff9157; }
+.spellIcon[data-spell="thunder"] { top: 36.5%; right: 7%; color: #ffdc7c; }
+.spellIcon[data-spell="ice"] { bottom: 7%; left: 36.5%; color: #92e5ff; }
+.spellIcon[data-spell="burst"] { top: 36.5%; left: 7%; color: #dab7ff; }
+#guard { --base-diameter: clamp(58px, 17.5dvh, 90px); gap: 4px; }
 #guard[data-engaged="true"] { background: radial-gradient(circle at 50% 20%, #376363e8, #253d3cf7); }
 .actionLabel { font-size: clamp(13px, 4dvh, 19px); font-weight: 750; line-height: 1; }
-.symbol {
-  position: relative;
-  display: block;
-  width: clamp(22px, 8.8dvh, 37px);
-  aspect-ratio: 1;
-  background: #f5e3bc;
-}
-.shieldSymbol { clip-path: polygon(8% 7%, 50% 0, 92% 7%, 89% 54%, 74% 78%, 50% 99%, 26% 78%, 11% 54%); }
-.shieldSymbol::after { content: ""; position: absolute; inset: 5% 45% 18% 44%; background: #625b42; }
-.swordSymbol {
-  clip-path: polygon(50% 0, 62% 17%, 60% 64%, 83% 64%, 83% 72%, 57% 73%, 57% 95%, 65% 100%, 35% 100%, 43% 95%, 43% 73%, 17% 72%, 17% 64%, 40% 64%, 38% 17%);
-  transform: rotate(34deg);
-}
-.ring {
-  position: absolute;
-  inset: -6px;
-  border-radius: 50%;
-  background:
-    conic-gradient(transparent 0 var(--threshold, 128deg), #29271d var(--threshold, 128deg) calc(var(--threshold, 128deg) + 3deg), transparent 0),
-    conic-gradient(#ffe6a5 0 var(--charge, 0deg), #302c216b 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5.5px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5.5px));
-}
-
+.dodgeIcon { color: #e7d9ba; font-size: clamp(20px, 7dvh, 32px); line-height: 1; }
 #controlArea.editing { z-index: 3; }
 .editing-layout #lab { visibility: hidden; }
 .editing .action, #moveZone { cursor: grab; }
@@ -477,15 +454,6 @@ kbd {
 .panel h2 { margin: 8px 0 17px; font-size: 24px; }
 .panel p { margin: 8px 0; font-size: clamp(10px, 3.5dvh, 14px); line-height: 1.57; }
 .panel .eyebrow { margin: 0 0 8px; color: #e0c9a0; letter-spacing: .18em; }
-.kit {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 5px;
-  margin: 10px 0;
-  font-size: 12px;
-}
-.kit input { accent-color: var(--gold); }
 .primary {
   display: inline-block;
   min-height: 38px;
@@ -498,7 +466,7 @@ kbd {
   font-weight: 800;
 }
 .startModes { display: flex; justify-content: center; gap: 10px; }
-.startModes button { flex: 1; max-width: 134px; }
+.startModes button { flex: 1; max-width: 158px; white-space: nowrap; padding-inline: 8px; }
 #rotation { display: none; }
 @media (orientation: portrait) {
   #rotation {

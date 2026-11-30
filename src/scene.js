@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { V, rotate, place, Mesh, hex, pose, equipmentFrame, combatAim, drawSoldier, body, dummyBody,
+  const { V, rotate, place, Mesh, hex, combatAim, drawMage, spells, body, dummyBody,
     hitBox, clamp, mix, smooth, fenceParts, castleParts, rules, feedback } = Warloop;
   const paint = Object.fromEntries(Object.entries({
     dirt: 'a49a71', path: 'b4a27a', grass: '6e7950', shadow: '56613f', stone: '858a80',
@@ -9,9 +9,9 @@
     straw: 'bca268', strawLight: 'dbc281', rope: '8c744c', pine: '405943', pineLight: '526846',
     leather: '503e31', boot: '362f2b', steel: '8c9c9f', edge: 'ced6cb', iron: '505f65',
     tabard: '2f5860', trim: 'd5ae61', dark: '20292b', cream: 'e1d4ac', mint: '99d0bb',
-    attackDebug: 'ffad55', attackTrace: 'cb7655', guardDebug: '5fe1ee', bodyDebug: 'b9ef7d',
+    attackDebug: 'ffad55', bodyDebug: 'b9ef7d',
     obstacleDebug: 'af92ed', movementDebug: 'f7d680', jumpDebug: 'f2e677',
-    eyeDebug: '83e4ff', hitDebug: 'fff8b6', blockDebug: 'ffbd56',
+    eyeDebug: '83e4ff', hitDebug: 'fff8b6',
   }).map(([name, color]) => [name, hex(color)]));
 
   function disk(mesh, x, y, z, rx, rz, color, sides = 28) {
@@ -151,80 +151,13 @@
     disk(mesh, position[0], 0.028, position[2], width, depth, paint.shadow, 16);
   }
 
-  function shieldModel(mesh, center, yaw, toWorld, color) {
-    const rim = [[-0.37,0.45], [0.37,0.45], [0.37,0.06], [0.25,-0.31], [0,-0.54], [-0.25,-0.31], [-0.37,0.06]];
-    const vertex = (point, scale, z) => toWorld(V.add(center, rotate([point[0] * scale, point[1] * scale, z], yaw)));
-    for (let i = 0; i < rim.length; i++) {
-      const a = rim[i], b = rim[(i + 1) % rim.length];
-      mesh.quad(vertex(a, 1, -0.045), vertex(a, 1, 0.045), vertex(b, 1, 0.045), vertex(b, 1, -0.045), paint.iron);
-      mesh.triangle(vertex([0,0], 1, -0.16), vertex(a, 1, -0.045), vertex(b, 1, -0.045),
-        i % 2 ? color : V.scale(color, 1.13));
-      mesh.triangle(vertex([0,0], 1, -0.047), vertex(b, 1, 0.045), vertex(a, 1, 0.045), paint.wood);
-      mesh.beam(vertex(a, 0.97, 0.049), vertex(b, 0.97, 0.049), 0.024, paint.iron, 4);
-    }
-    mesh.beam(vertex([0,0.015], 1, -0.16), vertex([0,0.015], 1, -0.23), 0.107, paint.trim, 8, 0.05);
-    mesh.beam(vertex([-0.2,0], 1, 0.065), vertex([0.22,0], 1, 0.065), 0.055, paint.leather, 5);
-  }
-
-  function sword(mesh, hand, direction, depthAxis, weapon, test) {
-    const { bladeLength: length, bladeStart } = weapon;
-    const axis = V.unit(V.cross(direction, depthAxis));
-    const normal = V.cross(axis, direction);
-    const move = (forward, outward, depth = 0) =>
-      V.add(hand, V.add(V.scale(direction, forward), V.add(V.scale(axis, outward), V.scale(normal, depth))));
-    mesh.beam(move(-0.15, 0), move(0.12, 0), 0.042, paint.leather, 7);
-    mesh.beam(move(-0.16, 0), move(-0.205, 0), 0.063, paint.trim, 7, 0.05);
-    mesh.beam(move(0.12, -0.16), move(0.12, 0.16), 0.031, paint.trim, 6);
-    const color = test ? paint.gold : paint.edge;
-    const tip = move(length, 0);
-    for (const sign of [-1, 1]) {
-      for (const side of [-1, 1]) {
-        const a = move(bladeStart, 0, 0.026 * side), b = move(bladeStart, 0.065 * sign);
-        const c = move(length - 0.17, 0.041 * sign), d = move(length - 0.17, 0, 0.019 * side);
-        mesh.quad(a, b, c, d, sign > 0 ? color : V.scale(color, 0.76));
-        mesh.triangle(d, c, tip, color);
-      }
-    }
-  }
-
   function actorMesh(mesh, actor, clock, first, detailed = true) {
-    if (!first) shadow(mesh, actor.position, actor.state === 'dead' ? 0.58 : 0.43, 0.38);
-    drawSoldier(mesh, actor, first, clock, detailed, (gear, arm, shieldArm, toWorld, color) => {
-      const grip = arm(gear.hand);
-      const direction = V.unit(V.sub(arm(V.add(gear.hand, gear.blade)), grip));
-      const depth = V.unit(V.sub(toWorld([0, 1.50, 1]), toWorld([0, 1.50, 0])));
-      sword(mesh, grip, direction, depth, actor.weapon, false);
-      if (actor.shield) shieldModel(mesh, gear.shield, gear.shieldTurn, shieldArm, color);
-    });
+    if (!first) shadow(mesh, actor.position, actor.state === 'dead' ? .58 : .43, .38);
+    drawMage(mesh, actor, first, clock, detailed);
   }
 
-  function testMesh(mesh, actor) {
-    const gear = pose(actor);
-    const { toWorld } = equipmentFrame(actor, gear);
-    const limb = (a, b, width, color) => mesh.beam(toWorld(a), toWorld(b), width, color, 6);
-    shadow(mesh, actor.position, 0.53, 0.34);
-    ring(mesh, V.add(actor.position, [0, 0.024, 0]), 0.72, 0.72, 0.93, paint.attackDebug);
-    limb([0,0.05,0], [0,1.48,0], 0.13, paint.wood);
-    limb([-0.37,1.45,0], [0.37,1.45,0], 0.09, paint.wood);
-    limb([0,1.52,0], [0,1.78,0], 0.16, paint.cloth);
-    const shoulder = [0.31,1.50,0.015];
-    const elbow = V.add(V.lerp(shoulder, gear.hand, 0.52), [0.13,-0.15,0.03]);
-    limb(shoulder, elbow, 0.113, paint.straw);
-    limb(elbow, gear.hand, 0.094, paint.wood);
-    const grip = toWorld(gear.hand);
-    sword(mesh, grip, V.unit(V.sub(toWorld(V.add(gear.hand, gear.blade)), grip)),
-      rotate([0, 0, 1], actor.yaw), actor.weapon, true);
-  }
-
-  function fighterOutline(lines, world, actor) {
-    if (!actor.hp) return;
-    outline(lines, hitBox(actor, body), paint.bodyDebug);
-    if (actor.guarding) outline(lines, actor.guardVolume, paint.guardDebug);
-    const active = actor.state === 'active' ? actor.lastBlade : null;
-    for (const { capsule } of world.recentStrikes(actor)) {
-      if (capsule !== active) capsuleOutline(lines, capsule, paint.attackTrace);
-    }
-    if (active) capsuleOutline(lines, active, paint.attackDebug);
+  function fighterOutline(lines, actor) {
+    if (actor.hp) outline(lines, hitBox(actor, body), paint.bodyDebug);
   }
 
   function line(result, a, b, color) {
@@ -359,172 +292,36 @@
       if (!item.cooldown) mesh.append(pack, V.add(item.position, [0, 0.10 + 0.10 * Math.sin(world.clock * 2.3), 0]), world.clock * 0.64);
     }
     if (world.test) {
-      testMesh(mesh, world.test);
-      if (debug && world.test.state === 'active' && world.test.lastBlade) {
-        capsuleOutline(lines, world.test.lastBlade, paint.attackDebug);
-      }
+      actorMesh(mesh, world.test, world.clock, false);
+      if (debug) fighterOutline(lines, world.test);
     }
     const distant = enemy => Math.hypot(enemy.position[0] - world.player.position[0], enemy.position[2] - world.player.position[2]);
     const sorted = world.enemies.map(enemy => [enemy, distant(enemy)]).sort((a, b) => a[1] - b[1]);
     for (const [i, [enemy, distance]] of sorted.entries()) {
       actorMesh(mesh, enemy, world.clock, false, i < 2 && distance < 6.2);
-      if (debug) fighterOutline(lines, world, enemy);
+      if (debug) fighterOutline(lines, enemy);
     }
     const player = world.player;
     actorMesh(mesh, player, world.clock, first && player.state !== 'dead');
     if (debug) {
       movementOutline(lines, world);
-      fighterOutline(lines, world, player);
+      fighterOutline(lines, player);
       if (!first && player.hp) cross(lines, firstEye(world), 0.085, paint.eyeDebug);
-      for (const impact of world.impacts) {
-        if (world.clock - impact.time > 0.8) continue;
-        cross(lines, impact.position, 0.088, paint[impact.kind + 'Debug'] ?? feedback[impact.kind].color);
+      for (const shot of world.magic.projectiles) {
+        const point = shot.position;
+        capsuleOutline(lines, { a: point, b: V.add(point, [.001, 0, 0]), radius: spells.fire.radius }, spells.fire.color);
       }
-    }
-    return lines;
-  }
-
-  function appendSlash(vertices, samples, effect, fade) {
-    const { profile, color, opacity, rimOpacity } = effect;
-    // The sheet spans the sampled capsule including the rounded endpoints along the blade.
-    const row = (index) => {
-      const { a, b, radius } = samples[index];
-      const axis = V.unit(V.sub(b, a));
-      const near = V.sub(a, V.scale(axis, radius));
-      const far = V.add(b, V.scale(axis, radius));
-      const points = profile.map(([position]) => V.lerp(near, far, position));
-      const motion = V.sub(samples[Math.min(index + 1, samples.length - 1)].b, samples[Math.max(0, index - 1)].b);
-      const rim = V.scale(V.unit(V.cross(axis, motion)), radius);
-      return { points, rim: [V.sub(b, rim), b, V.add(b, rim)] };
-    };
-    const add = (point, alpha) => vertices.push(...point, ...color, alpha);
-    const strength = index => {
-      const head = index / (samples.length - 1);
-      const tail = clamp(head * 2.5, 0, 1);
-      return opacity * fade * fade * tail * tail * (3 - 2 * tail);
-    };
-    const bands = (previous, next, weights, from, to) => {
-      for (let j = 1; j < weights.length; j++) {
-        const inner = weights[j - 1], outer = weights[j];
-        add(previous[j - 1], from * inner);
-        add(next[j - 1], to * inner);
-        add(next[j], to * outer);
-        add(previous[j - 1], from * inner);
-        add(next[j], to * outer);
-        add(previous[j], from * outer);
-      }
-    };
-    const weights = profile.map(([, weight]) => weight);
-    const rimWeights = [0, rimOpacity, 0];
-    let previous = row(0);
-    for (let i = 1; i < samples.length; i++) {
-      const next = row(i);
-      const from = strength(i - 1), to = strength(i);
-      bands(previous.points, next.points, weights, from, to);
-      // At grazing angles, the tip's capsule radius still gives the arc a visible edge.
-      if (rimOpacity > 0) bands(previous.rim, next.rim, rimWeights, from, to);
-      previous = next;
-    }
-  }
-
-  function appendThrust(vertices, samples, effect, fade) {
-    const tips = [samples[0]];
-    const distances = [0];
-    for (const sample of samples.slice(1)) {
-      const distance = V.length(V.sub(sample.b, tips.at(-1).b));
-      if (distance < 0.006) continue;
-      tips.push(sample);
-      distances.push(distances.at(-1) + distance);
-    }
-    const length = distances.at(-1);
-    if (length < 0.015) return;
-
-    const { color } = effect;
-    const opacity = effect.opacity * fade * fade;
-    const sides = 6;
-    let previous = null;
-    for (let i = 0; i < tips.length; i++) {
-      const { a, b, radius } = tips[i];
-      const axis = V.unit(V.sub(b, a));
-      const side = V.unit(V.cross(axis, Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-      const up = V.cross(side, axis);
-      const progress = distances[i] / length;
-      const width = radius * 0.88 * Math.sin(Math.PI * progress) ** 0.65;
-      const ring = Array.from({ length: sides }, (_, point) => {
-        const angle = point * Math.PI * 2 / sides;
-        return V.add(b, V.add(V.scale(side, width * Math.cos(angle)), V.scale(up, width * Math.sin(angle))));
-      });
-      if (previous) {
-        const add = (point, strength) => vertices.push(...point, ...color, opacity * strength);
-        const near = width / radius, far = previous.width / previous.radius;
-        for (let j = 0; j < sides; j++) {
-          const next = (j + 1) % sides;
-          add(previous.ring[j], far);
-          add(ring[j], near);
-          add(ring[next], near);
-          add(previous.ring[j], far);
-          add(ring[next], near);
-          add(previous.ring[next], far);
+      for (const field of world.magic.fields) {
+        const { radius } = spells.ice;
+        for (const height of [.04, spells.ice.height]) {
+          const point = i => V.add(field.position, [Math.cos(i * Math.PI / 12) * radius, height, Math.sin(i * Math.PI / 12) * radius]);
+          for (let i = 0; i < 24; i++) line(lines, point(i), point(i + 1), spells.ice.color);
         }
       }
-      previous = { ring, width, radius };
+      const impact = world.magic.lastImpact;
+      if (impact && world.clock - impact.time < .8) cross(lines, impact.position, .10, spells[impact.id].color);
     }
-  }
-
-  function appendAttackTrail(vertices, actor, clock) {
-    const thrust = actor.attackDirection === 'up';
-    const effect = thrust ? actor.weapon.thrustEffect : actor.weapon.slashEffect;
-    const { samples, time } = actor.slash;
-    if (!effect || samples.length < 2) return;
-    if (actor.state !== 'active' && actor.state !== 'recovery' && actor.state !== 'blockStagger') return;
-    const fade = actor.state === 'active' ? 1 : 1 - clamp((clock - time) / effect.fade, 0, 1);
-    if (fade <= 0) return;
-    if (thrust) appendThrust(vertices, samples, effect, fade);
-    else appendSlash(vertices, samples, effect, fade);
-  }
-
-  function slashMesh(vertices, world) {
-    vertices.length = 0;
-    if (world.test) appendAttackTrail(vertices, world.test, world.clock);
-    for (const enemy of world.enemies) appendAttackTrail(vertices, enemy, world.clock);
-    appendAttackTrail(vertices, world.player, world.clock);
-  }
-
-  function impactMesh(vertices, world, eye) {
-    for (const { kind, position, normal, time } of world.impacts) {
-      const effect = feedback[kind];
-      const age = (world.clock - time) / effect.time;
-      if (age >= 1) continue;
-      const tangent = V.unit(V.cross(normal, Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-      const bitangent = V.cross(normal, tangent);
-      const alpha = (1 - age) ** 2;
-      const origin = V.add(position, V.scale(normal, 0.018));
-      const billboard = (center, vector) => V.unit(V.cross(vector, V.sub(eye, center)));
-      const vertex = (point, tint, strength) => vertices.push(...point, ...tint, strength * alpha);
-      const white = [1, 1, 0.94];
-      for (let i = 0; i < effect.sparks; i++) {
-        const angle = time * 9.6 + i * Math.PI * 2 / effect.sparks;
-        const spread = V.add(V.scale(tangent, Math.cos(angle)), V.scale(bitangent, Math.sin(angle)));
-        const velocity = V.unit(V.add(spread, V.scale(normal, 0.30 + (i % 3) * 0.23)));
-        const distance = (0.18 + age * 0.82) * effect.reach * (i % 2 ? 0.72 : 1);
-        const head = V.add(origin, V.scale(velocity, distance));
-        const drift = V.scale(velocity, (kind === 'block' ? 0.11 : 0.048) * (1 - age * 0.6));
-        const side = V.scale(billboard(head, velocity), kind === 'block' ? 0.013 : 0.017);
-        vertex(V.sub(head, drift), effect.color, 0.0);
-        vertex(V.add(head, side), effect.color, 0.82);
-        vertex(V.sub(head, side), white, 0.92);
-      }
-      const pulse = (kind === 'block' ? 0.094 : 0.055) * (0.7 + 0.48 * age);
-      const look = V.unit(V.sub(eye, origin));
-      const side = V.scale(V.unit(V.cross([0, 1, 0], look)), pulse);
-      const up = V.scale(V.unit(V.cross(look, side)), pulse);
-      const corners = [V.add(origin, side), V.add(origin, up), V.sub(origin, side), V.sub(origin, up)];
-      for (let i = 0; i < corners.length; i++) {
-        vertex(origin, white, 0.94);
-        vertex(corners[i], effect.color, 0);
-        vertex(corners[(i + 1) % corners.length], effect.color, 0);
-      }
-    }
+    return lines;
   }
 
   function dodgeDustMesh(vertices, world) {
@@ -593,5 +390,5 @@
     return view(V.add(pivot, V.scale(offset, distance)), 0);
   }
 
-  Object.assign(Warloop, { fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor });
+  Object.assign(Warloop, { fieldMesh, sceneMesh, dodgeDustMesh, firstEye, cameraFor });
 })();

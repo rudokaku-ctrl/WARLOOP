@@ -15,7 +15,7 @@ const entries = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', 
 
 createServer(async (request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname;
-  if (!entries.has(path) && !/^\/src\/[a-z]+\.(js|css)$/.test(path)) {
+  if (!entries.has(path) && !/^\/src\/[a-z-]+\.(js|css)$/.test(path)) {
     response.writeHead(404).end();
     return;
   }

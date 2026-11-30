@@ -113,7 +113,7 @@
       color += vec3(0.21,0.18,0.11) * (1.0 - smoothstep(0.045,0.057,sundist)) * step(0.0,cos(x + 0.62));
       gl_FragColor = vec4(color,1.0);
     }`;
-  const slashVertex = `
+  const effectVertex = `
     attribute vec3 a_position;
     attribute vec4 a_rgba;
     uniform mat4 u_vp;
@@ -122,7 +122,7 @@
       v_rgba = a_rgba;
       gl_Position = u_vp * vec4(a_position, 1.0);
     }`;
-  const slashFragment = `
+  const effectFragment = `
     precision mediump float;
     varying vec4 v_rgba;
     void main() {
@@ -175,12 +175,12 @@
       this.gl = gl;
       this.geometry = program(gl, vertexSource, fragmentSource);
       this.sky = program(gl, skyVertex, skyFragment);
-      this.slashProgram = program(gl, slashVertex, slashFragment);
-      this.slashAttributes = ['a_position', 'a_rgba'].map(name => gl.getAttribLocation(this.slashProgram, name));
-      this.slashTransform = gl.getUniformLocation(this.slashProgram, 'u_vp');
-      this.slashBuffer = gl.createBuffer();
-      this.slashData = new Float32Array(8192);
-      this.slashSize = 0;
+      this.effectProgram = program(gl, effectVertex, effectFragment);
+      this.effectAttributes = ['a_position', 'a_rgba'].map(name => gl.getAttribLocation(this.effectProgram, name));
+      this.effectTransform = gl.getUniformLocation(this.effectProgram, 'u_vp');
+      this.effectBuffer = gl.createBuffer();
+      this.effectData = new Float32Array(8192);
+      this.effectSize = 0;
       this.attributes = ['a_position', 'a_normal', 'a_color'].map(name => gl.getAttribLocation(this.geometry, name));
       this.uniforms = Object.fromEntries(['u_vp', 'u_eye', 'u_atmosphere'].map(name =>
         [name, gl.getUniformLocation(this.geometry, name)]));
@@ -204,7 +204,7 @@
       this.staticCount = mesh.data.length / 9;
     }
 
-    render(eye, yaw, pitch, mesh, lines, slashes, roll = 0) {
+    render(eye, yaw, pitch, mesh, lines, effects, roll = 0) {
       const { canvas, gl } = this;
       const density = Math.min(window.devicePixelRatio || 1, 1.5, 1600 / Math.max(1, canvas.clientWidth));
       const width = Math.max(1, Math.round(canvas.clientWidth * density));
@@ -243,8 +243,8 @@
       }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.dynamicData.subarray(0, mesh.data.length));
       gl.drawArrays(gl.TRIANGLES, 0, mesh.data.length / 9);
-      if (slashes.length) {
-        this.drawSlashes(slashes);
+      if (effects.length) {
+        this.drawEffects(effects);
         gl.useProgram(this.geometry);
       }
       if (lines.length) {
@@ -260,20 +260,20 @@
       for (const index of this.attributes) gl.disableVertexAttribArray(index);
     }
 
-    drawSlashes(vertices) {
+    drawEffects(vertices) {
       const gl = this.gl;
       for (const index of this.attributes) gl.disableVertexAttribArray(index);
-      if (vertices.length > this.slashData.length) this.slashData = new Float32Array(vertices.length * 2);
-      this.slashData.set(vertices);
-      gl.useProgram(this.slashProgram);
-      gl.uniformMatrix4fv(this.slashTransform, false, this.vp);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.slashBuffer);
-      if (this.slashSize < this.slashData.byteLength) {
-        this.slashSize = this.slashData.byteLength;
-        gl.bufferData(gl.ARRAY_BUFFER, this.slashSize, gl.DYNAMIC_DRAW);
+      if (vertices.length > this.effectData.length) this.effectData = new Float32Array(vertices.length * 2);
+      this.effectData.set(vertices);
+      gl.useProgram(this.effectProgram);
+      gl.uniformMatrix4fv(this.effectTransform, false, this.vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.effectBuffer);
+      if (this.effectSize < this.effectData.byteLength) {
+        this.effectSize = this.effectData.byteLength;
+        gl.bufferData(gl.ARRAY_BUFFER, this.effectSize, gl.DYNAMIC_DRAW);
       }
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.slashData.subarray(0, vertices.length));
-      const [position, color] = this.slashAttributes;
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.effectData.subarray(0, vertices.length));
+      const [position, color] = this.effectAttributes;
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 28, 0);
       gl.enableVertexAttribArray(color);

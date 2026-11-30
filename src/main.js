@@ -2,7 +2,7 @@
   'use strict';
 
   const { World, Renderer, Mesh, TouchControls, DesktopControls, ControlLayout, setupDisplay,
-    fieldMesh, sceneMesh, slashMesh, impactMesh, dodgeDustMesh, firstEye, cameraFor, clamp, feedback, rules, V } = Warloop;
+    fieldMesh, sceneMesh, magicEffects, dodgeDustMesh, firstEye, cameraFor, clamp, feedback, rules, spells, spellDirections, V, rotate } = Warloop;
   const get = id => document.getElementById(id);
   const game = get('game');
   const field = get('field');
@@ -20,25 +20,19 @@
   const floaters = get('floaters');
   const flashes = [];
   const dynamic = new Mesh();
-  const slashes = [];
+  const effects = [];
+  const spellIcons = [...attack.querySelectorAll('[data-spell]')];
   const portrait = matchMedia('(orientation: portrait)');
   const coarsePointer = matchMedia('(pointer: coarse)');
   let mode = null;
   setupDisplay(() => mode ? mode === 'touch' : coarsePointer.matches);
-  const states = {
-    idle: '通常', charging: '溜め', windup: '予備動作', active: '攻撃判定', recovery: '攻撃硬直',
-    guardSetup: '防御の構え', guard: '防御', guardRecovery: '防御硬直', cancelToAttack: '攻撃への切替',
-    attackAbort: '攻撃中断', dodge: '回避', hitStagger: '被弾よろけ', blockStagger: '弾かれよろけ', dead: '終了',
-  };
-  const impactLabels = { fence: '柵', rock: '岩', boulder: '岩', step: '石段', wall: '壁',
-    tower: '塔', wood: '木材', stone: '石材', block: '防御', hit: '命中' };
+  const states = { idle: '通常', casting: '詠唱', release: '発動', dodge: '回避', hitStagger: '被弾よろけ', dead: '終了' };
   const sounds = {
-    armed: [[285, 174, 0.12, 0.12, 'triangle']],
-    swing: [[148, 46, 0.12, 0.11, 'sawtooth']],
-    hit: [[135, 52, 0.12, 0.19, 'triangle']],
-    block: [[910, 375, 0.13, 0.12, 'triangle'], [1360, 795, 0.075, 0.045, 'sine']],
-    wood: [[245, 91, 0.094, 0.17, 'triangle'], [510, 240, 0.055, 0.055, 'triangle']],
-    stone: [[690, 306, 0.13, 0.12, 'triangle'], [1140, 625, 0.075, 0.052, 'sine']],
+    fire: [[210, 62, .18, .15, 'triangle'], [90, 43, .20, .07, 'sawtooth']],
+    thunder: [[1100, 190, .17, .13, 'sawtooth'], [580, 80, .21, .08, 'triangle']],
+    ice: [[680, 510, .30, .12, 'sine'], [930, 760, .27, .07, 'triangle', .06]],
+    burst: [[72, 44, .23, .18, 'triangle'], [350, 144, .20, .10, 'sine']],
+    hit: [[135, 52, .12, .19, 'triangle']],
     heal: [[392, 523, 0.14, 0.14, 'sine'], [587, 784, 0.20, 0.14, 'sine', 0.11]],
   };
   let audio;
@@ -80,7 +74,7 @@
     },
   };
 
-  let world = new World(true, events);
+  let world = new World(events);
   let first = false, debug = false, running = false, renderer;
   try {
     renderer = new Renderer(field);
@@ -96,36 +90,25 @@
   const layout = new ControlLayout(get('controlArea'), { attack, guard, move: get('moveZone') },
     get('layoutBar'));
   let yawDelta = 0, pitchDelta = 0;
-  const actions = {
-    attack(down) {
-      if (down) return world.player.attackDown();
-      world.player.attackUp();
-    },
-    flick(direction) { return world.player.attackFlick(direction); },
-    guard(down, interrupted) {
-      if (down) return world.player.guardDown();
-      world.player.guardUp(interrupted);
-    },
-    guardState() { return world.player.state; },
-    dodge(direction) { return world.player.dodge(direction, world.player.yaw + yawDelta); },
-  };
+  const dodge = direction => world.player.dodge(direction, world.player.yaw + yawDelta);
+  function spellView() {
+    const { eye, yaw, pitch } = cameraFor(world, first);
+    return { eye, forward: rotate([0, Math.sin(pitch), -Math.cos(pitch)], yaw),
+      aspect: field.clientWidth / Math.max(1, field.clientHeight) };
+  }
   function look(dx, dy, scale) {
     yawDelta += dx * scale;
     pitchDelta -= dy * scale;
   }
   const touch = new TouchControls(game, stick, layout, {
-    ...actions,
+    dodge,
+    flick(direction) { return world.magic.cast(world.player, spellDirections[direction], spellView); },
     look: (dx, dy) => look(dx, dy, 2.7 / Math.max(280, field.clientHeight)),
     stopMoving() { world.dashing = false; },
     actionLocked() { return world.player.staggered; },
   });
   const desktop = new DesktopControls(field, {
-    ...actions,
-    attack(down, direction, awaitCharge) {
-      return down ? world.player.attackDown(direction, awaitCharge) : actions.attack(false);
-    },
-    confirmCharge() { return world.player.confirmCharge(); },
-    selectCharge(direction) { return world.player.selectCharge(direction); },
+    dodge,
     look(dx, dy) {
       look(dx, dy, 0.0028 * Number(sensitivity.value) / 100);
       const limit = 0.55 / Math.max(0.55, Math.hypot(yawDelta, pitchDelta));
@@ -184,12 +167,11 @@
     updateResume();
   }
 
-  function restart(shield) {
+  function restart() {
     touch.reset();
     desktop.reset();
-    desktop.nextSweep = 'left';
     yawDelta = pitchDelta = 0;
-    world = new World(shield, events);
+    world = new World(events);
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (Audio) {
       audio ||= new Audio();
@@ -203,21 +185,20 @@
     hurtAt = -Infinity;
     get('entry').hidden = true;
     get('end').hidden = true;
-    get('equipment').textContent = world.player.shield ? '盾を外して再開' : '盾を装備して再開';
   }
 
   function start(controlMode) {
     mode = controlMode;
     game.dataset.mode = mode;
     if (mode === 'touch') layout.render();
-    restart(get('withShield').checked);
+    restart();
     if (mode === 'pc') desktop.capture();
   }
 
   get('start').addEventListener('click', () => start('touch'));
   get('startPC').addEventListener('click', () => start('pc'));
   get('restart').addEventListener('click', () => {
-    restart(world.player.shield);
+    restart();
     if (mode === 'pc') desktop.capture();
   });
   function toggleCamera() {
@@ -238,7 +219,6 @@
   get('test').addEventListener('click', () => world.armTest());
   get('spawnEnemy').addEventListener('click', () => world.spawnEnemy());
   get('clearEnemies').addEventListener('click', () => world.clearEnemies());
-  get('equipment').addEventListener('click', () => restart(!world.player.shield));
   function openSettings() {
     settingsMenu.hidden = false;
     syncInput();
@@ -275,58 +255,35 @@
     setMeter('st', player.stamina, rules.maxStamina);
     get('kills').textContent = world.kills;
     const state = player.state;
-    const heldFor = player.chargeTime;
-    const charging = heldFor !== null;
-    const attacking = player.attacking;
-    const guarding = player.guarding || player.preparingGuard;
-    const released = state === 'windup' || state === 'active';
-    const maxLevel = player.weapon.chargeAt.length - 1;
-    const chargedLabel = player.chargeLevel === maxLevel ? '最大溜め' : `溜め ${player.chargeLevel + 1}`;
-    attack.dataset.engaged = String(!layout.editing && attacking);
-    guard.dataset.engaged = String(!layout.editing && (guarding || player.dodging));
-    let attackLabel = 'フリックで攻撃';
-    if (!layout.editing) {
-      if (charging || (released && player.chargeLevel > 0)) attackLabel = chargedLabel;
-      else if (state === 'cancelToAttack') attackLabel = '攻撃へ';
-      else if (state === 'recovery' || state === 'attackAbort') attackLabel = '硬直';
-      else if (attacking) attackLabel = '攻撃中';
+    attack.dataset.engaged = String(!layout.editing && player.casting);
+    guard.dataset.engaged = String(!layout.editing && player.dodging);
+    for (const icon of spellIcons) {
+      const id = icon.dataset.spell, remaining = layout.editing ? 0 : player.cooldowns[id];
+      icon.style.setProperty('--remaining', (remaining / spells[id].cooldown * 360) + 'deg');
+      icon.dataset.ready = String(remaining <= 0);
+      icon.querySelector('small').textContent = remaining > 0 ? Math.ceil(remaining) : '';
     }
-    attack.querySelector('.actionLabel').textContent = attackLabel;
-    guard.querySelector('.actionLabel').textContent = layout.editing ? '長押しで防御' :
-      state === 'guard' ? (player.shield ? '盾防御' : '剣防御') :
-      state === 'guardSetup' ? '構え' : player.dodging ? '回避中' : '長押しで防御';
-    const duration = player.weapon.chargeAt.at(-1);
-    const chargeTime = heldFor ?? (released && player.chargeLevel ? player.releaseHold : 0);
-    const chargeProgress = clamp(chargeTime / duration, 0, 1);
-    attack.style.setProperty('--charge', `${layout.editing ? 0 : chargeProgress * 360}deg`);
-    attack.style.setProperty('--threshold', `${player.weapon.chargeAt[1] / duration * 360}deg`);
     const red = 1 - clamp((now - hurtAt) / (feedback.hurtFade * 1000), 0, 1);
     game.style.setProperty('--hurt', String(red ** 1.5));
     stick.classList.toggle('dashing', world.dashing);
     get('crosshair').hidden = state === 'dead';
     if (now >= noticeUntil) notice.textContent = '';
     if (debug) {
-      const lastImpact = world.impacts.at(-1);
+      const lastImpact = world.magic.lastImpact;
       const coords = values => values.map(value => value.toFixed(2)).join(', ');
-      const contact = lastImpact && world.clock - lastImpact.time <= 0.8
-        ? `${impactLabels[lastImpact.obstacle] ?? impactLabels[lastImpact.kind]} (${coords(lastImpact.position)})` : '—';
-      const stagger = actor => actor.staggered ? `${states[actor.state]} ${Math.max(0, actor.duration - actor.elapsed).toFixed(2)}s` : '—';
+      const contact = lastImpact && world.clock - lastImpact.time <= .8
+        ? spells[lastImpact.id].name + ' (' + coords(lastImpact.position) + ')' : '—';
       stats.textContent = [
-        `${states[state]}  |  ${player.shield ? '盾あり' : '剣のみ'}`,
-        `溜め ${charging || released ? player.chargeLevel + 1 : '—'}  |  ST ${player.stamina.toFixed(1)}`,
-        `キャンセル ${player.cancelUsed ? '使用済' : '未使用'}`,
-        `攻撃判定 ${state === 'active' ? '発生中' : world.recentAttack.length ? '直前の軌跡' : '—'}` +
-        (released ? ` 方向 ${{ left: '←', right: '→', up: '↑ 突き', down: '↓' }[player.attackDirection]}` : ''),
-        `よろけ ${stagger(player)}  |  装置 ${world.test ? states[world.test.state] : '—'}`,
-        `視点位置 (${coords(firstEye(world))})`,
-        `防御成立 ${player.didBlock ? '済' : '—'}  |  接触・演出 ${contact}`,
-        `${world.speed.toFixed(2)} m/s  |  ${world.grounded ? '接地' : '空中'}${world.dashing ? '・ダッシュ' : ''}`,
-        `自動ジャンプ ${world.jumpPath ? '軌道あり' : world.jumpProbe?.hit ? '障害物を検出' : '—'}`,
+        states[state] + '  |  ' + (player.spell ? spells[player.spell].name : '魔法使い'),
+        Object.keys(spells).map(id => spells[id].name + ' ' + player.cooldowns[id].toFixed(1) + 's').join('  '),
+        '火球 ' + world.magic.projectiles.length + '  |  氷域 ' + world.magic.fields.length + '  |  接触 ' + contact,
+        '視点位置 (' + coords(firstEye(world)) + ')',
+        world.speed.toFixed(2) + ' m/s  |  ' + (world.grounded ? '接地' : '空中') + (world.dashing ? '・ダッシュ' : ''),
+        '自動ジャンプ ' + (world.jumpPath ? '軌道あり' : world.jumpProbe?.hit ? '障害物を検出' : '—'),
       ].join('\n');
       get('enemyStats').textContent = world.enemies.map(enemy =>
-        `敵 ${enemy.id}  ${states[enemy.state]}  HP ${Math.ceil(enemy.hp)}  ST ${Math.ceil(enemy.stamina)}  ` +
-        `キャンセル ${enemy.cancelUsed ? '済' : '未'}${enemy.didBlock ? ' 防御成立' : ''}` +
-        (enemy.staggered ? ` ${Math.max(0, enemy.duration - enemy.elapsed).toFixed(2)}s` : '')).join('\n');
+        '敵 ' + enemy.id + '  ' + states[enemy.state] + '  HP ' + Math.ceil(enemy.hp) +
+        (enemy.spell ? '  ' + spells[enemy.spell].name : '')).join('\n');
     }
     for (let index = flashes.length - 1; index >= 0; index--) {
       const flash = flashes[index];
@@ -390,10 +347,9 @@
     const shakeOffset = strength > 0 ? V.scale([Math.sin(shake * 24), Math.sin(shake * 31) * 0.58, 0], strength) : undefined;
     const { eye, yaw, pitch, roll } = cameraFor(world, first, shakeOffset);
     const lines = sceneMesh(dynamic, world, first, debug && !layout.editing);
-    slashMesh(slashes, world);
-    impactMesh(slashes, world, eye);
-    dodgeDustMesh(slashes, world);
-    renderer.render(eye, yaw, pitch, dynamic, lines, slashes, roll);
+    magicEffects(effects, world);
+    dodgeDustMesh(effects, world);
+    renderer.render(eye, yaw, pitch, dynamic, lines, effects, roll);
     updateHud(now);
     requestAnimationFrame(frame);
   }

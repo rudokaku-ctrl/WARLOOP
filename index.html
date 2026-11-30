@@ -10,20 +10,22 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/warloop-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/warloop-192.png">
-  <link rel="stylesheet" href="./src/style.css?v=22">
-  <script defer src="./src/config.js?v=26"></script>
-  <script defer src="./src/combat.js?v=26"></script>
-  <script defer src="./src/cpu.js?v=19"></script>
-  <script defer src="./src/terrain.js?v=25"></script>
-  <script defer src="./src/world.js?v=19"></script>
-  <script defer src="./src/renderer.js?v=19"></script>
-  <script defer src="./src/character.js?v=23"></script>
-  <script defer src="./src/scene.js?v=26"></script>
-  <script defer src="./src/input.js?v=20"></script>
-  <script defer src="./src/desktop.js?v=26"></script>
+  <link rel="stylesheet" href="./src/style.css?v=27">
+  <script defer src="./src/config.js?v=27"></script>
+  <script defer src="./src/combat.js?v=27"></script>
+  <script defer src="./src/cpu.js?v=27"></script>
+  <script defer src="./src/terrain.js?v=27"></script>
+  <script defer src="./src/world.js?v=27"></script>
+  <script defer src="./src/renderer.js?v=27"></script>
+  <script defer src="./src/character.js?v=27"></script>
+  <script defer src="./src/scene.js?v=27"></script>
+  <script defer src="./src/magic.js?v=27"></script>
+  <script defer src="./src/magic-effects.js?v=27"></script>
+  <script defer src="./src/input.js?v=27"></script>
+  <script defer src="./src/desktop.js?v=27"></script>
   <script defer src="./src/layout.js"></script>
-  <script defer src="./src/display.js?v=21"></script>
-  <script defer src="./src/main.js?v=26"></script>
+  <script defer src="./src/display.js?v=27"></script>
+  <script defer src="./src/main.js?v=27"></script>
 </head>
 <body>
   <main id="game" aria-label="WARLOOP 訓練場">
@@ -44,12 +46,11 @@
       <div class="labActions">
         <button id="spawnEnemy" type="button">敵を配置</button>
         <button id="clearEnemies" type="button">敵を全削除</button>
-        <button id="test" type="button">試験装置を作動</button>
-        <button id="equipment" type="button">盾を外して再開</button>
+        <button id="test" type="button">試験魔法を発動</button>
       </div>
       <output id="stats"></output>
       <output id="enemyStats"></output>
-      <div class="legend"><span>攻撃</span><span>防御</span><span>被弾</span><span>移動</span><span>障害物</span><span>ジャンプ</span></div>
+      <div class="legend"><span>魔法の範囲</span><span>着弾</span><span>被弾</span><span>移動</span><span>障害物</span><span>ジャンプ</span></div>
     </section>
     <div id="crosshair" aria-hidden="true"></div>
     <div id="pcResumePanel" hidden>
@@ -70,15 +71,17 @@
       <div id="stick" aria-hidden="true" hidden>
         <div id="dashSector"></div><div id="thumb"></div>
       </div>
-      <button id="guard" class="action" data-control="guard" type="button" aria-label="長押しで防御、フリックで回避">
-        <span class="symbol shieldSymbol" aria-hidden="true"></span>
-        <span class="guardLabels"><span class="actionLabel">長押しで防御</span><span>フリックで回避</span></span>
+      <button id="guard" class="action" data-control="guard" type="button" aria-label="フリックで回避">
+        <span class="dodgeIcon" aria-hidden="true">↗</span>
+        <span class="actionLabel">回避</span>
       </button>
-      <button id="attack" class="action" data-control="attack" type="button" aria-label="フリックで攻撃">
-        <span class="ring" aria-hidden="true"></span>
-        <span class="flickDirections" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="symbol swordSymbol" aria-hidden="true"></span>
-        <span class="actionLabel">フリックで攻撃</span>
+      <button id="attack" class="action" data-control="attack" type="button"
+        aria-label="上 ファイアーボール、右 サンダーボルト、下 アイスフィールド、左 マジックバースト">
+        <span class="spellIcon" data-spell="fire" aria-hidden="true"><b>♨</b><small></small></span>
+        <span class="spellIcon" data-spell="thunder" aria-hidden="true"><b>ϟ</b><small></small></span>
+        <span class="spellIcon" data-spell="ice" aria-hidden="true"><b>❄</b><small></small></span>
+        <span class="spellIcon" data-spell="burst" aria-hidden="true"><b>✹</b><small></small></span>
+        <span class="actionLabel">魔法</span>
       </button>
     </div>
     <section id="settingsMenu" class="overlay" aria-labelledby="settingsTitle" hidden>
@@ -103,11 +106,10 @@
       <div class="panel">
         <p class="eyebrow">野営地の訓練場</p>
         <h1>WARLOOP</h1>
-        <p id="startHelp">スマホはスティックで移動、フリックで攻撃・回避。<br>PCはWASDで移動、マウスで視点・攻撃、Shiftで回避。</p>
-        <label class="kit"><input id="withShield" type="checkbox" checked> 盾を装備する</label>
+        <p id="startHelp">上：火球　右：雷　下：氷域　左：衝撃波<br>スマホでボタンからフリック。PCは移動・視点・検証に対応。</p>
         <div class="startModes" role="group" aria-label="訓練を始める操作モード">
           <button id="start" class="primary" type="button">スマホ</button>
-          <button id="startPC" class="primary" type="button">PC</button>
+          <button id="startPC" class="primary" type="button">PC（移動・検証）</button>
         </div>
       </div>
     </section>
