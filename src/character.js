@@ -77,7 +77,7 @@
     const swing = actor.state === 'active' ? Math.sin(Math.PI * clamp(actor.elapsed / actor.weapon.active, 0, 1)) : 0;
     const twist = actor.attackDirection === 'left' ? 1 : actor.attackDirection === 'right' ? -1 : 0;
     const torsoTurn = (Math.sin(phase * 2 * Math.PI) * walking * 0.13 - swing * twist * 0.14) *
-      (1 - gear.guard) + weightShift * 0.16 + brace * 0.32;
+      (1 - gear.guard) + weightShift * 0.16 + (gear.coil ?? 0);
     const lean = running * 0.20 + walking * 0.08 - stagger * 0.27 - blocked * 0.17 - swing * 0.12 + landing * 0.18;
     const hipY = 0.87 + 0.008 * breath - landing * 0.105 - spring * 0.065 - unsteady * 0.115 -
       walking * Math.cos(phase * 4 * Math.PI) * mix(0.025, 0.043, running) - dodge * 0.16 - brace * 0.052;
@@ -179,7 +179,10 @@
     const equipment = equipmentFrame(actor, gear);
     const brace = gear.brace ?? 0;
     const viewCharge = first ? 0.20 * brace + 0.80 * smooth(clamp(brace / 0.46, 0, 1)) : 0;
-    const swordView = V.scale([-0.025, 0.085, -0.34], viewCharge);
+    const coil = gear.coil ?? 0;
+    const overhead = smooth(clamp((gear.hand[1] - 1.58) / 0.20, 0, 1));
+    const swordView = V.scale([-0.025 - coil * 0.34 - Math.max(coil, 0) * 0.42,
+      0.085 - overhead * 0.17, -0.38 - overhead * 0.13], viewCharge);
     const shieldView = V.scale([-0.10, -0.065, -0.10], viewCharge);
     const relaxed = actor.state === 'blockStagger' ? smooth(clamp(actor.elapsed / actor.duration, 0, 1)) ** 3
       : 1 - Math.max(gear.aim, gear.guard);

@@ -13,15 +13,23 @@
   const swordGuardPose = { ...shieldGuardPose, hand: [-0.43, 1.44, -0.59], blade: V.unit([0.99, 0.10, 0]) };
   const attackStates = ['charging', 'windup', 'active', 'recovery'];
   const blendStates = ['guardSetup', 'guardRecovery', 'cancelToAttack', 'attackAbort'];
-  const chargePoses = [
-    { hand: [0.48, 1.20, -0.55], blade: [0.15, 0.72, -0.68], brace: 0.30 },
-    { hand: [0.40, 1.31, -0.49], blade: [-0.04, 0.68, -0.73], brace: 0.65 },
-    { hand: [0.30, 1.42, -0.39], blade: [-0.23, 0.54, -0.76], brace: 1.00 },
-  ].map(frame => ({
-    ...idlePose, ...frame, blade: V.unit(frame.blade), aim: 1,
-    shield: V.lerp(idleShield, [-0.49, 1.29, -0.52], frame.brace),
-    shieldTurn: mix(idlePose.shieldTurn, -0.23, frame.brace),
-  }));
+  const chargeBlendTime = 0.17;
+  const chargeProfiles = {
+    left: { hand: [0.68, 1.47, -0.30], blade: [0.48, 0.52, -0.71], coil: 0.38 },
+    right: { hand: [-0.34, 1.51, -0.59], blade: [-0.64, 0.48, -0.59], coil: -0.46,
+      shield: [-0.77, 1.03, -0.30] },
+    up: { hand: [0.33, 1.33, -0.33], blade: [0.04, 0.22, -0.98], coil: 0.17 },
+    down: { hand: [0.34, 1.78, -0.25], blade: [0.08, 0.93, 0.33], coil: 0.06 },
+  };
+  const chargePoses = Object.fromEntries(Object.entries(chargeProfiles).map(([direction, profile]) => [
+    direction, [0.42, 0.73, 1].map((amount, level) => ({
+      ...idlePose, aim: 1, brace: [0.30, 0.65, 1][level], coil: profile.coil * amount,
+      hand: V.lerp(idleHand, profile.hand, amount),
+      blade: V.unit(V.lerp(idleBlade, profile.blade, amount)),
+      shield: V.lerp(idleShield, profile.shield ?? [-0.49, 1.26, -0.49], amount),
+      shieldTurn: mix(idlePose.shieldTurn, -0.23, amount),
+    })),
+  ]));
 
   function blendPose(from, to, t) {
     return {
@@ -32,6 +40,7 @@
       guard: mix(from.guard, to.guard, t),
       aim: mix(from.aim, to.aim, t),
       brace: mix(from.brace ?? 0, to.brace ?? 0, t),
+      coil: mix(from.coil ?? 0, to.coil ?? 0, t),
     };
   }
 
@@ -56,16 +65,22 @@
       aim: smooth(clamp(progress / 0.16, 0, 1)) };
   }
 
-  function chargePose({ weapon, stamina }, held) {
-    let ready = blendPose(idlePose, chargePoses[0], smooth(clamp(held / 0.16, 0, 1)));
-    for (let level = 1; level < chargePoses.length; level++) {
+  function chargePose(fighter, held) {
+    const { weapon, stamina, chargeDirection } = fighter;
+    const frames = chargePoses[chargeDirection];
+    let ready = blendPose(idlePose, frames[0], smooth(clamp(held / 0.16, 0, 1)));
+    for (let level = 1; level < frames.length; level++) {
       const threshold = weapon.chargeAt[level];
       const lead = level === 1 ? 0.12 : 0.21;
       const approach = smooth(clamp((held - threshold + lead) / lead, 0, 1));
       const available = smooth(clamp((stamina - weapon.attackCost[level] + 0.6) / 1.2, 0, 1));
-      ready = blendPose(ready, chargePoses[level], approach * available);
+      ready = blendPose(ready, frames[level], approach * available);
     }
     return ready;
+  }
+
+  function blendChargeChange({ chargeChange }, target) {
+    return chargeChange ? blendPose(chargeChange.from, target, smooth(chargeChange.elapsed / chargeBlendTime)) : target;
   }
 
   function pose(fighter, visual = false) {
@@ -75,7 +90,9 @@
       const held = state === 'charging' ? elapsed : fighter.releaseHold;
       const start = chargeProgress(held);
       const ready = attackPose(weapon, 'left', start);
-      if (state === 'charging') return visual ? chargePose(fighter, held) : ready;
+      if (state === 'charging') {
+        return visual ? blendChargeChange(fighter, chargePose(fighter, held)) : ready;
+      }
       const phase = clamp(elapsed / weapon.windup, 0, 1);
       const selected = attackPose(weapon, attackDirection, mix(start, 0.40, phase));
       const windup = attackDirection === 'left' ? selected : blendPose(ready, selected, smooth(clamp(phase * 2.5, 0, 1)));
@@ -112,11 +129,12 @@
         const held = fighter.pendingFlick?.held ?? Math.min(elapsed, fighter.duration);
         target = visual ? chargePose(fighter, held) : attackPose(weapon, 'left', chargeProgress(held));
       }
-      const current = blendPose(transition, target, smooth(progress));
+      let current = blendPose(transition, target, smooth(progress));
       if (state === 'cancelToAttack') {
         const shove = Math.sin(Math.PI * smooth(progress));
         current.hand[2] -= shove * 0.31;
         current.shield[2] -= shove * 0.35;
+        if (visual) current = blendChargeChange(fighter, current);
       }
       return current;
     }
@@ -299,6 +317,10 @@
       if (state !== 'dodge') this.dodgeDirection = null;
       this.guardReleased = false;
       this.pendingFlick = null;
+      if (state !== 'charging' && state !== 'cancelToAttack') {
+        this.chargeDirection = 'left';
+        this.chargeChange = null;
+      }
       this.state = state;
       this.elapsed = 0;
       this.duration = duration;
@@ -387,15 +409,28 @@
       this.elapsed = held;
     }
 
-    attackDown() {
+    attackDown(direction = 'left') {
+      if (!Object.hasOwn(this.weapon.motion, direction)) return false;
       if (this.state === 'idle' && this.canAfford(this.weapon.attackCost[0])) {
+        this.chargeDirection = direction;
         this.beginCharge();
         return true;
       } else if (this.guarding || this.preparingGuard ||
                  (this.state === 'guardRecovery' && this.guardReleased && this.elapsed < rules.guardRecovery)) {
-        return this.cancelInto('cancelToAttack', this.weapon.cancelToAttackTime, this.weapon.attackCost[0]);
+        if (!this.cancelInto('cancelToAttack', this.weapon.cancelToAttackTime, this.weapon.attackCost[0])) return false;
+        this.chargeDirection = direction;
+        return true;
       }
       return false;
+    }
+
+    selectCharge(direction) {
+      if (this.chargeTime === null || !Object.hasOwn(this.weapon.motion, direction)) return false;
+      if (direction !== this.chargeDirection) {
+        this.chargeChange = { from: pose(this, true), elapsed: 0 };
+        this.chargeDirection = direction;
+      }
+      return true;
     }
 
     attackUp() {
@@ -409,6 +444,7 @@
       if (held === null || !Object.hasOwn(this.weapon.motion, direction) ||
           !this.canAfford(this.weapon.attackCost[0])) return false;
       if (this.state === 'cancelToAttack') {
+        this.selectCharge(direction);
         this.pendingFlick = { direction, held };
       } else {
         this.releaseCharge(direction);
@@ -475,6 +511,10 @@
       if (this.state === 'dead') return;
       this.stamina = Math.min(rules.maxStamina, this.stamina + rules.staminaRegen * dt);
       this.elapsed += dt;
+      if (this.chargeChange) {
+        this.chargeChange.elapsed += dt;
+        if (this.chargeChange.elapsed >= chargeBlendTime) this.chargeChange = null;
+      }
       if (this.state === 'charging') {
         this.elapsed = Math.min(this.elapsed, this.weapon.chargeAt.at(-1));
       } else if (this.state === 'windup' && this.elapsed >= this.weapon.windup) {

@@ -121,6 +121,8 @@
   });
   const desktop = new DesktopControls(field, {
     ...actions,
+    attack(down, direction) { return down ? world.player.attackDown(direction) : actions.attack(false); },
+    selectCharge(direction) { return world.player.selectCharge(direction); },
     look: (dx, dy) => look(dx, dy, 0.0028 * Number(sensitivity.value) / 100),
     clearLook() { yawDelta = pitchDelta = 0; world.dashing = false; },
     camera: toggleCamera,

@@ -14,7 +14,7 @@
       this.locked = false;
       this.nextSweep = 'left';
       this.lastWheel = -Infinity;
-      this.attackHeld = this.guardHeld = false;
+      this.interruptActions();
       document.addEventListener('pointerlockchange', () => this.lockChanged());
       document.addEventListener('pointerlockerror', () => this.lockFailed());
       window.addEventListener('keydown', event => this.keyDown(event));
@@ -76,7 +76,7 @@
     }
 
     reset() {
-      if (this.attackHeld) this.handlers.attack(false);
+      if (this.heldAttack) this.handlers.attack(false);
       if (this.guardHeld) this.handlers.guard(false, true);
       this.interruptActions();
       this.keys.clear();
@@ -85,7 +85,8 @@
     }
 
     interruptActions() {
-      this.attackHeld = this.guardHeld = false;
+      this.heldAttack = null;
+      this.guardHeld = false;
     }
 
     keyDown(event) {
@@ -117,22 +118,23 @@
     mouseDown(event) {
       if (!this.active || (event.button !== 0 && event.button !== 2)) return;
       event.preventDefault();
-      if (event.button === 0 && !this.attackHeld && this.handlers.attack(true)) {
-        this.attackHeld = true;
+      if (event.button === 0 && !this.heldAttack && this.handlers.attack(true, this.nextSweep)) {
+        this.heldAttack = this.nextSweep;
         this.guardHeld = false;
       }
       if (event.button === 2 && !this.guardHeld && this.handlers.guard(true)) {
         this.guardHeld = true;
-        this.attackHeld = false;
+        this.heldAttack = null;
       }
     }
 
     mouseUp(event) {
       if (!this.active) return;
-      if (event.button === 0 && this.attackHeld) {
-        this.attackHeld = false;
-        if (this.handlers.flick(this.nextSweep)) this.nextSweep = this.nextSweep === 'left' ? 'right' : 'left';
-        else this.handlers.attack(false);
+      if (event.button === 0 && this.heldAttack) {
+        const direction = this.heldAttack;
+        this.heldAttack = null;
+        if (!this.handlers.flick(direction)) this.handlers.attack(false);
+        else if (direction === this.nextSweep) this.nextSweep = direction === 'left' ? 'right' : 'left';
       } else if (event.button === 2 && this.guardHeld) {
         this.guardHeld = false;
         this.handlers.guard(false);
@@ -145,9 +147,14 @@
       if (!event.deltaY) return;
       const fresh = event.timeStamp - this.lastWheel >= wheelQuietTime;
       this.lastWheel = event.timeStamp;
-      if (!fresh || this.attackHeld || !this.handlers.attack(true)) return;
+      const direction = event.deltaY < 0 ? 'up' : 'down';
+      if (this.heldAttack) {
+        if (direction !== this.heldAttack && this.handlers.selectCharge(direction)) this.heldAttack = direction;
+        return;
+      }
+      if (!fresh || !this.handlers.attack(true, direction)) return;
       this.guardHeld = false;
-      if (!this.handlers.flick(event.deltaY < 0 ? 'up' : 'down')) this.handlers.attack(false);
+      if (!this.handlers.flick(direction)) this.handlers.attack(false);
     }
   }
 
